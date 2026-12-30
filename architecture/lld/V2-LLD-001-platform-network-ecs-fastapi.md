@@ -1,12 +1,24 @@
 # V2-LLD-001 — Plateforme AWS, réseau, ECS et FastAPI
 
-- **Version :** 0.4
+- **Version :** 0.5
 - **Statut :** Draft
 - **Branche cible :** `migration/secure-agentcore-v2`
 - **Gate :** V2-G2
 - **HLD de référence :** `architecture/hld/HLD-Secure-AgentCore-V2-FR.md` (§5, §6.5, §8, §12, §14)
 - **Dépendances ADR :** V2-ADR-001, V2-ADR-006, V2-ADR-007, V2-ADR-008, V2-ADR-009, V2-ADR-011,
-  V2-ADR-016, V2-ADR-019, V2-ADR-020
+  V2-ADR-016, V2-ADR-019, V2-ADR-020, V2-ADR-021
+
+> **Révision v0.5 — FastAPI passe sur Lambda (`V2-ADR-021`).** Ce document décrit la plateforme ECS,
+> qui n'est plus déployée. En attendant sa réécriture, seules les sections suivantes s'appliquent :
+>
+> | Sections | État |
+> |---|---|
+> | §7.0, §7.1, §7.4 — type d'API, identité, WAF et chemin unique | **Applicables.** La cible de l'intégration est la fonction Lambda, sans VPC Link ni ALB |
+> | §7.2, §7.3 — streaming et durées | Contrat SSE applicable. Durées : agent 120 s, fonction 150 s, passerelle 160 s. Signal d'activité toutes les 15 s, pour un silence toléré de 60 s par CloudFront |
+> | §11.1 — `/health` et `/ready` | **Applicable** |
+> | §12.4 — valeurs jamais journalisées | **Applicable** |
+> | §16.6 — règles de garde | Applicable. La règle 3 compare le signal d'activité aux 60 s de CloudFront, et non plus à l'ALB. La règle 1 n'a plus d'objet tant que l'ingestion n'est pas déclarée |
+> | §2 à §6, §8 à §10, §11.2, §11.3, §12.1 à §12.3, §13 à §16.5 | **Remplacées** par `V2-ADR-021` et les modules `fastapi_lambda` et `api_gateway_v2_ingress` |
 
 > **Révision v0.2 (revue PR #35) :** alignement sur `V2-ADR-019`. Le service ECS `ingestion` et
 > son rôle IAM sont désormais explicitement marqués **cible V3 non provisionnée en V2** (l'ingestion

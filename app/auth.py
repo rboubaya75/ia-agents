@@ -35,9 +35,9 @@ _lock = asyncio.Lock()
 _cache: dict[str, Any] | None = None
 _cached_at: float = 0.0
 # None, never 0.0: time.monotonic() counts from host boot, and on a freshly launched
-# Fargate microVM it is a single-digit number. A 0.0 sentinel reads as "last attempted
+# microVM it is a single-digit number. A 0.0 sentinel reads as "last attempted
 # at boot", so the anti-amplification guard below would reject the very first refresh
-# and the task would never start.
+# and the process would never become ready.
 _attempted_at: float | None = None
 
 

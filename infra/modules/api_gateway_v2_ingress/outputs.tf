@@ -35,11 +35,6 @@ output "origin_path" {
   value       = "/${aws_api_gateway_stage.this.stage_name}"
 }
 
-output "vpc_link_id" {
-  description = "Identifiant du VPC Link V2 vers l'ALB interne."
-  value       = aws_apigatewayv2_vpc_link.this.id
-}
-
 output "access_log_group_name" {
   description = "Groupe de journaux d'acces du stage."
   value       = aws_cloudwatch_log_group.access.name

@@ -1,6 +1,7 @@
 # V2-ADR-007 — Architecture réseau et calcul ECS
 
-- **Statut :** Accepted
+- **Statut :** Superseded — remplacé par `V2-ADR-021` (FastAPI sur Lambda). Conservé pour
+  l'historique de la décision ; plus rien ici n'est déployé
 - **Branche cible :** `migration/secure-agentcore-v2`
 - **Gate :** V2-G1
 - **Dépendances :** V2-ADR-001, V2-ADR-006

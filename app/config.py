@@ -29,5 +29,9 @@ class Settings(BaseSettings):
     agent_max_tokens: int = 8192
     agent_deadline_seconds: int = 120
 
+    # Shared cancellation registry (V2-ADR-021). Empty = in-memory, single process only.
+    operations_table_name: str = ""
+    cancel_poll_interval_seconds: float = 1.0
+
 
 settings = Settings()

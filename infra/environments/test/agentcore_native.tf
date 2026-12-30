@@ -133,17 +133,26 @@ resource "aws_bedrockagentcore_agent_runtime" "agent" {
   ]
 }
 
+# Le Deny ci-dessous refuse tout role absent de cette liste, quels que soient ses droits
+# IAM : le service V2 doit donc y figurer pour atteindre le Runtime.
+locals {
+  agent_runtime_invoker_role_arns = concat(
+    [module.agent_api_facade.role_arn],
+    module.fastapi_lambda[*].role_arn,
+  )
+}
+
 data "aws_iam_policy_document" "agent_runtime_invocation_boundary" {
   count = var.enable_agentcore_control_plane ? 1 : 0
 
   statement {
-    sid     = "AllowOnlySecurityFacadeRole"
+    sid     = "AllowOnlyApplicationRoles"
     effect  = "Allow"
     actions = ["bedrock-agentcore:InvokeAgentRuntime"]
 
     principals {
       type        = "AWS"
-      identifiers = [module.agent_api_facade.role_arn]
+      identifiers = local.agent_runtime_invoker_role_arns
     }
 
     resources = [aws_bedrockagentcore_agent_runtime.agent[0].agent_runtime_arn]
@@ -164,7 +173,7 @@ data "aws_iam_policy_document" "agent_runtime_invocation_boundary" {
     condition {
       test     = "ArnNotEquals"
       variable = "aws:PrincipalArn"
-      values   = [module.agent_api_facade.role_arn]
+      values   = local.agent_runtime_invoker_role_arns
     }
   }
 

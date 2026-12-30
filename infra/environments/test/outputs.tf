@@ -175,51 +175,6 @@ output "gateway_first_ready" {
 }
 
 # ---------------------------------------------------------------------------
-# V2-LLD-001 — socle plateforme ECS/Fargate V2.
-# Toutes les sorties valent null tant que enable_ecs_platform est faux.
-# ---------------------------------------------------------------------------
-
-output "ecs_platform_vpc_id" {
-  description = "Identifiant du VPC plateforme V2."
-  value       = try(module.vpc_ecs_platform[0].vpc_id, null)
-}
-
-output "ecs_platform_private_subnet_ids" {
-  description = "Subnets prives portant les taches Fargate et l'ALB interne."
-  value       = try(module.vpc_ecs_platform[0].private_subnet_ids, null)
-}
-
-output "ecs_platform_cluster_arn" {
-  description = "ARN du cluster ECS V2."
-  value       = try(module.vpc_ecs_platform[0].cluster_arn, null)
-}
-
-output "ecs_platform_alb_dns_name" {
-  description = "Nom DNS de l'ALB interne, joignable par le VPC Link uniquement."
-  value       = try(module.vpc_ecs_platform[0].alb_dns_name, null)
-}
-
-output "ecs_platform_target_group_arn" {
-  description = "ARN du target group du service fastapi, cible du VPC Link."
-  value       = try(module.vpc_ecs_platform[0].target_group_arn, null)
-}
-
-output "ecs_platform_security_group_ids" {
-  description = "Security groups du socle V2, par role."
-  value       = try(module.vpc_ecs_platform[0].security_group_ids, null)
-}
-
-output "ecs_platform_task_role_arn" {
-  description = "ARN de ecs-task-role-fastapi."
-  value       = try(module.vpc_ecs_platform[0].task_role_arn, null)
-}
-
-output "ecs_platform_logs_kms_key_arn" {
-  description = "CMK protegeant les groupes de journaux ECS."
-  value       = try(module.vpc_ecs_platform[0].logs_kms_key_arn, null)
-}
-
-# ---------------------------------------------------------------------------
 # V2-LLD-001 §4.1 — dépôt ECR du service fastapi (lot 3).
 # ---------------------------------------------------------------------------
 
@@ -239,38 +194,43 @@ output "fastapi_ecr_repository_arn" {
 }
 
 # ---------------------------------------------------------------------------
-# Ingress V2 — V2-LLD-001 §7.
-# Toutes les sorties valent null tant que enable_ecs_ingress est faux.
+# Chemin V2 — V2-ADR-021.
+# Toutes les sorties valent null tant que enable_v2_api est faux.
 # ---------------------------------------------------------------------------
 
-output "ecs_ingress_rest_api_id" {
-  description = "Identifiant du REST API V2."
-  value       = try(module.api_gateway_v2_ingress[0].rest_api_id, null)
+output "v2_api_function_name" {
+  description = "Fonction Lambda portant le service FastAPI."
+  value       = try(module.fastapi_lambda[0].function_name, null)
 }
 
-output "ecs_ingress_stage_arn" {
-  description = "ARN du stage de la passerelle V2, cible de l'association WAF."
-  value       = try(module.api_gateway_v2_ingress[0].stage_arn, null)
+output "v2_api_log_group_name" {
+  description = "Journaux du service FastAPI."
+  value       = try(module.fastapi_lambda[0].log_group_name, null)
 }
 
-output "ecs_ingress_invoke_url" {
-  description = "URL d'invocation du stage V2. Refuse tout appel qui ne passe pas par CloudFront."
+output "v2_api_operations_table_name" {
+  description = "Registre d'annulation partage."
+  value       = try(module.fastapi_lambda[0].operations_table_name, null)
+}
+
+output "v2_api_invoke_url" {
+  description = "URL d'invocation directe du stage V2, joignable avec un jeton valide. Le front passe par v2_api_public_base_url."
   value       = try(module.api_gateway_v2_ingress[0].invoke_url, null)
 }
 
-output "ecs_ingress_vpc_link_id" {
-  description = "Identifiant du VPC Link V2 vers l'ALB interne."
-  value       = try(module.api_gateway_v2_ingress[0].vpc_link_id, null)
+output "v2_api_access_log_group_name" {
+  description = "Journaux d'acces du stage V2."
+  value       = try(module.api_gateway_v2_ingress[0].access_log_group_name, null)
 }
 
-output "ecs_ingress_access_log_group_name" {
-  description = "Groupe de journaux d'acces du stage V2."
-  value       = try(module.api_gateway_v2_ingress[0].access_log_group_name, null)
+output "v2_api_agent_mode" {
+  description = "`runtime` lorsque le service appelle AgentCore Runtime, `stub` lorsqu'il repond de facon factice."
+  value       = var.enable_v2_api ? (local.v2_runtime_enabled ? "runtime" : "stub") : null
 }
 
 # Le front V2 est servi et appele depuis cette meme origine : c'est la valeur a placer
 # dans VITE_API_BASE_URL, et elle rend tout preflight CORS sans objet.
-output "ecs_ingress_public_base_url" {
-  description = "Origine publique du chemin V2, CloudFront. Vide tant que l'ingress n'est pas provisionne."
-  value       = var.enable_ecs_ingress && var.enable_ecs_platform ? "https://${module.frontend_static_site.cloudfront_domain_name}" : null
+output "v2_api_public_base_url" {
+  description = "Origine publique du chemin V2, CloudFront."
+  value       = var.enable_v2_api ? "https://${module.frontend_static_site.cloudfront_domain_name}" : null
 }

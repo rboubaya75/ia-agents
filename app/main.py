@@ -12,10 +12,10 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Best effort. A JWKS endpoint unreachable at boot must not crash-loop the task:
-    # /health — the ALB health check of §11.2 — stays green so that an upstream Cognito
-    # outage degrades authentication instead of draining the whole fleet, while /ready
-    # reports the degraded state for operators and deployment tooling.
+    # Best effort. A JWKS endpoint unreachable at boot must not crash-loop the function:
+    # /health — the readiness probe of the Lambda Web Adapter — stays green so that an
+    # upstream Cognito outage degrades authentication instead of failing every cold
+    # start, while /ready reports the degraded state to the deployment workflow.
     try:
         await auth.warm()
     except Exception:

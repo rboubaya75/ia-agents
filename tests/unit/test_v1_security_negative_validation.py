@@ -203,11 +203,11 @@ class SecurityNegativeHarnessTests(unittest.TestCase):
         source = (
             ROOT / "infra" / "environments" / "test" / "agentcore_native.tf"
         ).read_text(encoding="utf-8")
-        self.assertIn('sid     = "AllowOnlySecurityFacadeRole"', source)
+        self.assertIn('sid     = "AllowOnlyApplicationRoles"', source)
         self.assertIn('sid     = "DenyOtherRuntimeInvokers"', source)
         self.assertIn('actions = ["bedrock-agentcore:InvokeAgentRuntime"]', source)
         self.assertIn('variable = "aws:PrincipalArn"', source)
-        self.assertIn("values   = [module.agent_api_facade.role_arn]", source)
+        self.assertIn("values   = local.agent_runtime_invoker_role_arns", source)
 
     def test_runtime_direct_invoke_access_denied_passes(self) -> None:
         client = Mock()

@@ -37,7 +37,7 @@ Une expérimentation peut être exigée avant décision, mais elle doit être bo
 | V2-ADR-004 | Pipeline d’ingestion documentaire | événement, workers, état, idempotence, reprise et quarantaine | V2-G1 |
 | V2-ADR-005 | Agents et framework d’orchestration | mono/multi-agent, adapter Strands/LangGraph, budgets et fallback | V2-G1 |
 | V2-ADR-006 | Identité, autorisation et isolation | utilisateur/tenant, claims, scopes, clés de partition et audit | V2-G1 |
-| V2-ADR-007 | Architecture réseau et calcul ECS | subnets, endpoints, egress, EC2/Fargate, autoscaling et coûts | V2-G1 |
+| V2-ADR-007 | Architecture réseau et calcul ECS — **remplacé par `V2-ADR-021`** | subnets, endpoints, egress, EC2/Fargate, autoscaling et coûts | V2-G1 |
 | V2-ADR-008 | Observabilité et contexte distribué | OpenTelemetry, propagation, redaction, SLO et coûts | V2-G1 |
 | V2-ADR-009 | GitLab CI et promotion | OIDC, artefacts, environnements, parité et retrait GitHub Actions | V2-G1 |
 | V2-ADR-010 | Sauvegarde, restauration et réhydratation | S3, DynamoDB, S3 Vectors, Memory, RTO/RPO et tests | V2-G1 |
@@ -191,6 +191,7 @@ Le choix ne peut pas conduire à utiliser Bedrock managed Agents.
 | V2-ADR-017 | Classification documentaire et conservation — **rédigé, `Draft` en attente de revue** (`V2-ADR-017-classification-documentaire-conservation.md`). Fixe le domaine de valeurs de l'attribut `classification` introduit par `V2-ADR-003`, sa composition avec l'ACL et la source de vérité du filtre ; tranche que la conservation reste indépendante de la classification | V2-ADR-003, V2-ADR-006, V2-ADR-014, V2-ADR-015, V2-ADR-019 |
 | V2-ADR-018 | Stratégie de tests RAG et seuils de qualité — **rédigé, `Draft` en attente de revue** (`V2-ADR-018-tests-rag-seuils-qualite.md`). Écarte les seuils absolus au profit d'une non-régression contre une baseline versionnée ; sépare le dataset de retrieval (déterministe, bloquant) du dataset de génération (non déterministe, publié) ; impose un corpus de fixtures figé, indépendant du corpus de production | V2-ADR-003, V2-ADR-010, V2-ADR-012, V2-ADR-013, V2-ADR-017, V2-ADR-019 |
 | V2-ADR-020 | Transport et ancrage de confiance de l’identité — **rédigé, `Draft` en attente de revue** (`V2-ADR-020-identite-transport-ancrage-confiance.md`). Tranche la source depuis laquelle FastAPI relit les claims, laissée ouverte par `V2-ADR-006` et signalée par `V2-ADR-011` | V2-ADR-001, V2-ADR-006, V2-ADR-008, V2-ADR-011, V2-ADR-016 |
+| V2-ADR-021 | FastAPI sur Lambda en réponse diffusée — **rédigé** (`V2-ADR-021-fastapi-sur-lambda.md`). Remplace `V2-ADR-007` et fixe le registre d’annulation partagé | V2-ADR-001, V2-ADR-011, V2-ADR-016, V2-ADR-020 |
 
 ## 6. Priorité d’instruction
 

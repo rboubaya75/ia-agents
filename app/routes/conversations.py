@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.deps import bearer_claims
-from app.state import PendingOperation, cancel_registry
+from app.state import cancel_registry
 from agents.adapter.stub_adapter import StubAdapter
 from agents.domain.orchestrator import Orchestrator
 from agents.models import (
@@ -107,11 +107,10 @@ def _is_terminal(ev: AgentStreamEvent) -> bool:
     return isinstance(ev, (StreamDone, StreamCancelled, StreamError))
 
 
-async def _event_stream(
-    request: AgentRequest,
-    cancel_event: asyncio.Event,
-) -> AsyncGenerator[str, None]:
+async def _event_stream(request: AgentRequest) -> AsyncGenerator[str, None]:
+    operation_id = request.operation_context.operation_id
     keepalive = settings.sse_keepalive_seconds
+    stop = threading.Event()
     queue: asyncio.Queue[AgentStreamEvent | BaseException | None] = asyncio.Queue()
     loop = asyncio.get_running_loop()
 
@@ -126,7 +125,7 @@ async def _event_stream(
         try:
             for ev in _orchestrator.run_stream(request):
                 _post(ev)
-                if cancel_event.is_set():
+                if stop.is_set():
                     return
         except BaseException as exc:
             _post(exc)
@@ -136,11 +135,11 @@ async def _event_stream(
     thread = threading.Thread(target=_run_sync, daemon=True)
     thread.start()
 
-    # The cancellation flag is awaited alongside the queue rather than polled between
-    # events: polling would delay a cancel by up to one keep-alive interval whenever the
-    # agent is quiet, which is exactly when a client is most likely to cancel.
+    # Cancellation is awaited alongside the queue rather than checked between events:
+    # that would delay a cancel by up to one keep-alive interval whenever the agent is
+    # quiet, which is exactly when a client is most likely to cancel.
     next_event = asyncio.ensure_future(queue.get())
-    cancelled = asyncio.ensure_future(cancel_event.wait())
+    cancelled = asyncio.ensure_future(cancel_registry.wait_cancelled(operation_id))
 
     try:
         while True:
@@ -162,8 +161,8 @@ async def _event_stream(
                 return
 
             if not done:
-                # An SSE comment keeps the ALB idle timer from closing a quiet stream
-                # (V2-LLD-001 §7.3).
+                # An SSE comment keeps the API Gateway and CloudFront idle timers from
+                # closing a quiet stream (V2-LLD-001 §7.3, V2-ADR-021).
                 yield ": ping\n\n"
                 continue
 
@@ -191,8 +190,11 @@ async def _event_stream(
         # Signal the worker thread on every exit path — normal end, cancellation, or
         # client disconnect. The thread is not joined: it observes the flag between
         # events and exits on its own.
-        cancel_event.set()
-        cancel_registry.pop(request.operation_context.operation_id, None)
+        stop.set()
+        # Awaited before the response ends: Lambda freezes the environment right after,
+        # and a write left in the background would be lost. Shielded because a client
+        # disconnect cancels this coroutine while the write still has to complete.
+        await asyncio.shield(cancel_registry.close(operation_id))
 
 
 @router.post("/conversations/{conversation_id}/messages")
@@ -207,11 +209,7 @@ async def post_message(
     request_id = str(uuid4())
     deadline_ms = int((time.time() + settings.agent_deadline_seconds) * 1000)
 
-    cancel_event = asyncio.Event()
-    cancel_registry[operation_id] = PendingOperation(
-        actor_id=actor_id,
-        cancel_event=cancel_event,
-    )
+    await cancel_registry.open(operation_id, actor_id)
 
     request = AgentRequest(
         message=body.message,
@@ -243,7 +241,7 @@ async def post_message(
     )
 
     return StreamingResponse(
-        _event_stream(request, cancel_event),
+        _event_stream(request),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

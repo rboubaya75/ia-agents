@@ -94,4 +94,5 @@ jobs:
             architecture/adr/V2-ADR-017-classification-documentaire-conservation.md \
             architecture/adr/V2-ADR-018-tests-rag-seuils-qualite.md \
             architecture/adr/V2-ADR-019-rag-delivery-phasing.md \
-            architecture/adr/V2-ADR-020-identite-transport-ancrage-confiance.md
+            architecture/adr/V2-ADR-020-identite-transport-ancrage-confiance.md \
+            architecture/adr/V2-ADR-021-fastapi-sur-lambda.md
