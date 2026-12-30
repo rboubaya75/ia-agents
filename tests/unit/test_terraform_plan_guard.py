@@ -262,7 +262,7 @@ class TerraformPlanGuardTests(unittest.TestCase):
 
     def test_quality_workflow_compiles_plan_guard(self) -> None:
         workflow = QUALITY_WORKFLOW_PATH.read_text(encoding="utf-8")
-        self.assertIn("scripts/terraform_plan_guard.py", workflow)
+        self.assertIn("compileall -q deploy-agentcore lambda tests scripts", workflow)
 
 
 if __name__ == "__main__":

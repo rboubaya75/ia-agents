@@ -421,7 +421,6 @@ Aucune preuve ne doit contenir de JWT, prompt sensible, identifiant personnel br
 - `deploy-agentcore/agents/memory_support.py` ;
 - `scripts/configure_agentcore_memory_strategy.py` ;
 - `scripts/validate_agentcore_memory_plan.py` ;
-- `.github/workflows/test-agentcore-memory-plan.yml` ;
 - `infra/environments/test/agentcore_native.tf` ;
 - `docs/adr/ADR-0005-lambda-security-facade-agentcore-runtime-iam.md` ;
 - `docs/adr/ADR-0006-idempotency-deadline-mcp-lifecycle.md` ;

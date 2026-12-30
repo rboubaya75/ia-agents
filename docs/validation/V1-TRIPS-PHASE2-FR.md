@@ -191,22 +191,16 @@ Expire   : 30 juillet 2026
 
 Le plan Terraform doit être copié dans le stockage de preuves V1 avant son expiration GitHub. L’artefact fonctionnel Phase 2 est conservé pendant 90 jours.
 
-## 9. Gate CI dédiée
+## 9. Contrôles CI
 
-Workflow :
+Les tests `test_trip_tools*.py` tournent dans la porte de qualité de l’application :
 
 ```text
-.github/workflows/test-trip-tools-phase2.yml
+.github/workflows/test-application-quality.yml
 ```
 
-Il exécute :
-
-1. installation des dépendances Runtime verrouillées ;
-2. compilation Python 3.12 ;
-3. tous les tests `test_trip_tools*.py` ;
-4. génération d’une preuve JSON focalisée Phase 2 ;
-5. vérification `terraform fmt -check` ;
-6. archivage des logs et de la matrice JSON pendant 90 jours.
+Le format Terraform est contrôlé par `test-terraform-stack.yml`. La preuve JSON focalisée Phase 2 se
+génère à la demande avec la commande ci-dessous.
 
 Commande reproductible sous Ubuntu 24.04 :
 
