@@ -12,7 +12,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 GUARD_PATH = ROOT / "scripts" / "terraform_plan_guard.py"
-TERRAFORM_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "test-terraform-stack.yml"
+CHECKS_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "test-terraform-stack.yml"
+DESTROY_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "v2-destroy.yml"
 DEPLOY_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "v2-platform-deploy.yml"
 
 SPEC = importlib.util.spec_from_file_location("terraform_plan_guard", GUARD_PATH)
@@ -299,13 +300,28 @@ class TerraformPlanGuardTests(unittest.TestCase):
         self.assertEqual(workflow.count("environment:\n      name: test"), 3)
 
     def test_destroy_is_confirmed_and_applies_only_the_reviewed_plan(self) -> None:
-        workflow = TERRAFORM_WORKFLOW_PATH.read_text(encoding="utf-8")
+        workflow = DESTROY_WORKFLOW_PATH.read_text(encoding="utf-8")
 
+        self.assertIn("default: plan", workflow)
         self.assertIn("inputs.confirm_destroy == true", workflow)
         self.assertIn("scripts/terraform_plan_guard.py verify", workflow)
         self.assertIn("terraform apply -auto-approve -lock-timeout=120s tfdestroyplan", workflow)
         self.assertIn("environment:\n      name: test", workflow)
-        self.assertNotIn("terraform plan -detailed-exitcode", workflow)
+
+    def test_deploy_and_destroy_never_run_together(self) -> None:
+        # Terraform 1.9 ne verrouille pas l'etat S3 sans table dediee : c'est ce groupe qui
+        # empeche deux ecritures simultanees.
+        for path in (DEPLOY_WORKFLOW_PATH, DESTROY_WORKFLOW_PATH):
+            with self.subTest(path=path.name):
+                self.assertIn(
+                    "concurrency:\n  group: v2-environment-test\n  cancel-in-progress: false\n",
+                    path.read_text(encoding="utf-8"),
+                )
+
+    def test_checks_workflow_never_reaches_aws(self) -> None:
+        workflow = CHECKS_WORKFLOW_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("configure-aws-credentials", workflow)
+        self.assertNotIn("terraform apply", workflow)
 
 
 if __name__ == "__main__":

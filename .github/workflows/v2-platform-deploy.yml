@@ -1,8 +1,8 @@
 name: V2 Platform Deploy
 
 # Deploiement complet de la V2 (V2-ADR-021, V2-ADR-022) : agent, service FastAPI et front.
-# C'est le seul workflow qui cree ou modifie des ressources ; test-terraform-stack.yml les
-# detruit a la demande.
+# C'est le seul workflow qui cree ou modifie des ressources ; v2-destroy.yml les detruit
+# a la demande.
 #
 # L'ordre des phases est impose par Terraform : l'agent et la fonction designent chacun une
 # image qui doit deja exister dans ECR, et les depots doivent exister avant le push.
@@ -42,8 +42,9 @@ on:
 permissions:
   contents: read
 
+# Groupe partage avec v2-destroy.yml : l'etat Terraform n'a pas de verrou.
 concurrency:
-  group: v2-platform-deploy-${{ github.ref }}
+  group: v2-environment-test
   cancel-in-progress: false
 
 env:

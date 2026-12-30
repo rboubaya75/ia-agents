@@ -1,9 +1,7 @@
 name: Test Terraform Stack
 
-# Deux roles, sans rapport entre eux :
-#   - sur une PR ou un push : controles hors ligne (secrets, verrou, format, validation) ;
-#   - a la demande : destruction de l'environnement de test, pour arreter les couts.
-# La creation et la mise a jour appartiennent a v2-platform-deploy.yml.
+# Controles hors ligne sur chaque PR et chaque push : secrets, verrou des fournisseurs, format
+# et validation. Ne touche jamais a AWS : v2-platform-deploy.yml cree, v2-destroy.yml detruit.
 
 on:
   push:
@@ -27,37 +25,16 @@ on:
       - ".github/workflows/test-terraform-stack.yml"
       - ".gitleaksignore"
   workflow_dispatch:
-    inputs:
-      stack_path:
-        description: "Terraform stack path"
-        required: true
-        type: choice
-        options:
-          - infra/environments/test
-        default: infra/environments/test
-      action:
-        description: "Terraform action"
-        required: true
-        type: choice
-        options:
-          - destroy-plan
-          - destroy
-        default: destroy-plan
-      confirm_destroy:
-        description: "Required for destroy"
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: test-terraform-stack-${{ github.ref }}-${{ inputs.stack_path || 'infra-environments-test' }}
+  group: test-terraform-stack-${{ github.ref }}
   cancel-in-progress: false
 
 env:
-  DEFAULT_STACK_PATH: infra/environments/test
+  STACK_PATH: infra/environments/test
   TF_VERSION: "1.9.0"
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
@@ -87,35 +64,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
 
-      - name: Resolve stack path
-        id: stack
-        run: echo "path=${{ inputs.stack_path || env.DEFAULT_STACK_PATH }}" >> "$GITHUB_OUTPUT"
-
       - name: Require Terraform provider lockfile
         run: |
-          lockfile="${{ steps.stack.outputs.path }}/.terraform.lock.hcl"
+          lockfile="${{ env.STACK_PATH }}/.terraform.lock.hcl"
           if [ ! -f "$lockfile" ]; then
             echo "Missing Terraform lockfile: $lockfile"
             echo "Generate and commit it before running this workflow:"
-            echo "  cd ${{ steps.stack.outputs.path }}"
+            echo "  cd ${{ env.STACK_PATH }}"
             echo "  terraform init -upgrade"
             echo "  terraform providers lock -platform=linux_amd64 -platform=darwin_amd64 -platform=darwin_arm64 -platform=windows_amd64"
             exit 1
           fi
-
-  destroy-confirmation-check:
-    name: Destroy Confirmation Check
-    runs-on: ubuntu-latest
-    if: |
-      github.event_name == 'workflow_dispatch' &&
-      inputs.action == 'destroy' &&
-      inputs.confirm_destroy != true
-    steps:
-      - name: Fail when destroy is not confirmed
-        run: |
-          echo "action=destroy requires confirm_destroy=true."
-          echo "Re-run the workflow with action=destroy and confirm_destroy checked."
-          exit 1
 
   terraform-validate:
     name: Terraform Validate
@@ -140,12 +99,8 @@ jobs:
       - name: Compile plan guard
         run: python -m py_compile scripts/terraform_plan_guard.py
 
-      - name: Resolve stack path
-        id: stack
-        run: echo "path=${{ inputs.stack_path || env.DEFAULT_STACK_PATH }}" >> "$GITHUB_OUTPUT"
-
       - name: Terraform fmt
-        working-directory: ${{ steps.stack.outputs.path }}
+        working-directory: ${{ env.STACK_PATH }}
         run: terraform fmt -check -recursive
 
       # Le pas ci-dessus part du repertoire de stack et n'atteint donc jamais
@@ -154,153 +109,9 @@ jobs:
         run: terraform fmt -check -recursive infra/modules
 
       - name: Terraform init without backend
-        working-directory: ${{ steps.stack.outputs.path }}
+        working-directory: ${{ env.STACK_PATH }}
         run: terraform init -backend=false
 
       - name: Terraform validate
-        working-directory: ${{ steps.stack.outputs.path }}
+        working-directory: ${{ env.STACK_PATH }}
         run: terraform validate
-
-  terraform-destroy-plan:
-    name: Terraform Explicit Destroy Plan
-    runs-on: ubuntu-latest
-    needs: terraform-validate
-    if: |
-      github.event_name == 'workflow_dispatch' &&
-      (
-        inputs.action == 'destroy-plan' ||
-        (inputs.action == 'destroy' && inputs.confirm_destroy == true)
-      ) &&
-      github.ref == 'refs/heads/migration/secure-agentcore-v2'
-    permissions:
-      contents: read
-      id-token: write
-    outputs:
-      destroy_plan_exit_code: ${{ steps.destroy_plan.outputs.exitcode }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-          role-session-name: test-terraform-destroy-plan
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-
-      - name: Resolve stack path
-        id: stack
-        run: echo "path=${{ inputs.stack_path || env.DEFAULT_STACK_PATH }}" >> "$GITHUB_OUTPUT"
-
-      - name: Terraform init
-        working-directory: ${{ steps.stack.outputs.path }}
-        run: terraform init
-
-      - name: Terraform destroy plan
-        id: destroy_plan
-        working-directory: ${{ steps.stack.outputs.path }}
-        run: terraform plan -destroy -detailed-exitcode -out=tfdestroyplan -lock-timeout=60s
-        continue-on-error: true
-
-      - name: Fail on destroy plan error
-        if: steps.destroy_plan.outputs.exitcode == '1'
-        run: exit 1
-
-      - name: Render destroy plan evidence
-        if: steps.destroy_plan.outputs.exitcode == '0' || steps.destroy_plan.outputs.exitcode == '2'
-        working-directory: ${{ steps.stack.outputs.path }}
-        run: |
-          terraform show -no-color tfdestroyplan > tfdestroyplan.txt
-          terraform show -json tfdestroyplan > tfdestroyplan.json
-          python3 ../../../scripts/terraform_plan_guard.py analyze \
-            --plan-json tfdestroyplan.json \
-            --summary-output tfdestroyplan-summary.md \
-            --policy report-only
-          python3 ../../../scripts/terraform_plan_guard.py record \
-            --plan tfdestroyplan \
-            --metadata-output tfdestroyplan-metadata.json \
-            --commit-sha "${GITHUB_SHA}" \
-            --stack-path "${{ steps.stack.outputs.path }}" \
-            --run-id "${GITHUB_RUN_ID}" \
-            --terraform-version "${TF_VERSION}"
-          cat tfdestroyplan-summary.md >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload explicit destroy plan artifact
-        if: steps.destroy_plan.outputs.exitcode == '0' || steps.destroy_plan.outputs.exitcode == '2'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tfdestroyplan-${{ github.sha }}-${{ github.run_id }}
-          path: |
-            ${{ steps.stack.outputs.path }}/tfdestroyplan
-            ${{ steps.stack.outputs.path }}/tfdestroyplan.txt
-            ${{ steps.stack.outputs.path }}/tfdestroyplan.json
-            ${{ steps.stack.outputs.path }}/tfdestroyplan-summary.md
-            ${{ steps.stack.outputs.path }}/tfdestroyplan-metadata.json
-          retention-days: 14
-          if-no-files-found: error
-
-  terraform-destroy:
-    name: Terraform Destroy Reviewed Plan
-    runs-on: ubuntu-latest
-    needs: terraform-destroy-plan
-    if: |
-      github.event_name == 'workflow_dispatch' &&
-      inputs.action == 'destroy' &&
-      inputs.confirm_destroy == true &&
-      github.ref == 'refs/heads/migration/secure-agentcore-v2' &&
-      needs.terraform-destroy-plan.outputs.destroy_plan_exit_code == '2'
-    environment:
-      name: test
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-          role-session-name: test-terraform-destroy
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-
-      - name: Resolve stack path
-        id: stack
-        run: echo "path=${{ inputs.stack_path || env.DEFAULT_STACK_PATH }}" >> "$GITHUB_OUTPUT"
-
-      - name: Download reviewed destroy plan
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          name: tfdestroyplan-${{ github.sha }}-${{ github.run_id }}
-          path: ${{ steps.stack.outputs.path }}
-
-      - name: Verify immutable destroy plan artifact
-        working-directory: ${{ steps.stack.outputs.path }}
-        run: |
-          python3 ../../../scripts/terraform_plan_guard.py verify \
-            --plan tfdestroyplan \
-            --metadata tfdestroyplan-metadata.json \
-            --expected-commit-sha "${GITHUB_SHA}" \
-            --expected-stack-path "${{ steps.stack.outputs.path }}" \
-            --expected-run-id "${GITHUB_RUN_ID}" \
-            --expected-terraform-version "${TF_VERSION}"
-          cat tfdestroyplan-summary.md >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Terraform init
-        working-directory: ${{ steps.stack.outputs.path }}
-        run: terraform init
-
-      - name: Terraform destroy exact reviewed plan
-        working-directory: ${{ steps.stack.outputs.path }}
-        run: terraform apply -auto-approve -lock-timeout=120s tfdestroyplan
