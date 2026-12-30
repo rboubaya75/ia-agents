@@ -89,7 +89,7 @@ Aucun ADR structurant critique ne reste ambigu, sans décision ou sans expérime
 - architecture logique et physique To-Be ;
 - flux d’identité, données, ingestion, retrieval, agents et tools ;
 - zones de confiance ;
-- architecture ECS ;
+- plateforme d’exécution FastAPI ;
 - stockage S3, S3 Vectors et DynamoDB ;
 - haute disponibilité et reprise ;
 - observabilité et FinOps ;
@@ -110,7 +110,7 @@ Aucun ADR structurant critique ne reste ambigu, sans décision ou sans expérime
 
 ### Catalogue canonique
 
-1. `V2-LLD-001` — plateforme AWS, réseau, ECS et FastAPI ;
+1. `V2-LLD-001` — plateforme AWS et FastAPI ;
 2. `V2-LLD-002` — RAG et ingestion documentaire ;
 3. `V2-LLD-003` — agents et orchestration ;
 4. `V2-LLD-004` — AgentCore Gateway MCP et tools ;
@@ -132,13 +132,12 @@ Chaque LLD couvre : périmètre, dépendances ADR exactes, architecture détaill
 - exigences, risques, ADR et tests sont traçables ;
 - les choix non tranchés sont bloquants ou explicitement différés.
 
-## 7. Phase 4 — Socle plateforme ECS et FastAPI
+## 7. Phase 4 — Socle plateforme et FastAPI
 
 ### Travaux
 
 - modules Terraform ;
-- réseau et endpoints ;
-- ECS, services, politiques et identités de workloads ;
+- fonction Lambda FastAPI, politiques et identités de workloads (`V2-ADR-021`) ;
 - ECR, Secrets Manager et KMS ;
 - FastAPI avec health, readiness et graceful shutdown ;
 - WAF, API Gateway et ingress selon ADR ;
@@ -148,7 +147,7 @@ Chaque LLD couvre : périmètre, dépendances ADR exactes, architecture détaill
 ### Gate V2-G3
 
 - plan Terraform revu ;
-- définitions de tâches ECS validées ;
+- image FastAPI validée dans Lambda ;
 - contrats FastAPI validés ;
 - contrôles réseau et IAM testés hors ligne ;
 - aucun déploiement sans autorisation explicite.

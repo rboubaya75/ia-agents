@@ -1,4 +1,4 @@
-# V2-LLD-001 §7 — chemin d'ingress V2 : REST API Regional -> VPC Link -> ALB interne.
+# V2-LLD-001 §7, V2-ADR-021 — chemin d'ingress V2 : REST API Regional -> Lambda.
 #
 # Le type d'API suit la décision de §7.0 : un seul REST API Regional pour toutes les
 # routes. Le motif n'est pas l'identité — `V2-ADR-020` rend le contrat d'identité
@@ -10,33 +10,24 @@
 locals {
   api_name = "${var.name_prefix}-v2-api"
 
-  # §7 — l'intégration vise le listener de l'ALB par son nom DNS. Le VPC Link porte le
-  # trafic dans le VPC ; le nom n'est jamais résolu depuis l'internet.
-  alb_origin = "${var.alb_listener_scheme}://${var.alb_dns_name}:${var.alb_listener_port}"
-
   # Les deux routes servies par le socle. §7.0 les nomme plutôt que de les laisser à une
-  # ligne générique, parce que `responseTransferMode` se règle par méthode : une route
-  # couverte par un `{proxy+}` n'aurait aucun réglage opposable au plan Terraform.
+  # ligne générique : une route non déclarée ici n'est pas joignable.
+  #
+  # Les deux sont diffusées, y compris l'annulation dont la réponse est brève. Le mode de
+  # réponse se règle sur l'adaptateur, donc pour la fonction entière : une intégration
+  # bufferisée recevrait un format de réponse que API Gateway ne sait pas lire.
   routes = {
     messages = {
-      path_parts     = ["api", "v1", "conversations", "{conversation_id}", "messages"]
-      http_method    = "POST"
-      transfer_mode  = var.conversation_response_transfer_mode
-      request_params = { "method.request.path.conversation_id" = true }
-      integration_params = {
-        "integration.request.path.conversation_id" = "method.request.path.conversation_id"
-      }
-      uri = "${local.alb_origin}/api/v1/conversations/{conversation_id}/messages"
+      path_parts           = ["api", "v1", "conversations", "{conversation_id}", "messages"]
+      http_method          = "POST"
+      request_params       = { "method.request.path.conversation_id" = true }
+      timeout_milliseconds = var.conversation_timeout_milliseconds
     }
     cancel = {
-      path_parts     = ["api", "v1", "operations", "{operation_id}", "cancel"]
-      http_method    = "POST"
-      transfer_mode  = "BUFFERED"
-      request_params = { "method.request.path.operation_id" = true }
-      integration_params = {
-        "integration.request.path.operation_id" = "method.request.path.operation_id"
-      }
-      uri = "${local.alb_origin}/api/v1/operations/{operation_id}/cancel"
+      path_parts           = ["api", "v1", "operations", "{operation_id}", "cancel"]
+      http_method          = "POST"
+      request_params       = { "method.request.path.operation_id" = true }
+      timeout_milliseconds = 29000
     }
   }
 
@@ -71,7 +62,7 @@ locals {
 
 resource "aws_api_gateway_rest_api" "this" {
   name        = local.api_name
-  description = "Ingress V2 vers le service FastAPI sur ECS (V2-LLD-001 sec. 7)."
+  description = "Ingress V2 vers le service FastAPI sur Lambda (V2-ADR-021)."
 
   endpoint_configuration {
     types = ["REGIONAL"]
@@ -89,18 +80,6 @@ resource "aws_api_gateway_rest_api" "this" {
       error_message = "Un segment de chemin dépasse la profondeur 5 couverte par aws_api_gateway_resource.depth_1 à depth_5. Ajouter un bloc depth_6 et l'inclure dans local.all_resources."
     }
   }
-}
-
-# §7 — VPC Link V2 : cible directe l'ALB, sans NLB intermédiaire. C'est la précondition
-# 4 de §16.5 ; son repli, VPC Link V1 devant un NLB, ajoute un composant, un saut réseau
-# et un coût que §14.4 n'a pas provisionnés — il n'est pas implémenté ici, précisément
-# pour qu'il reste une décision et non un glissement.
-resource "aws_apigatewayv2_vpc_link" "this" {
-  name               = "${var.name_prefix}-v2-link"
-  subnet_ids         = var.vpc_link_subnet_ids
-  security_group_ids = var.vpc_link_security_group_ids
-
-  tags = var.common_tags
 }
 
 resource "aws_api_gateway_resource" "depth_1" {
@@ -187,32 +166,30 @@ resource "aws_api_gateway_integration" "this" {
   resource_id = local.all_resources[join("/", each.value.path_parts)].id
   http_method = aws_api_gateway_method.this[each.key].http_method
 
-  type                    = "HTTP_PROXY"
-  integration_http_method = each.value.http_method
-  uri                     = each.value.uri
+  # Lambda s'invoque toujours en POST, quelle que soit la méthode de la route.
+  type                    = "AWS_PROXY"
+  integration_http_method = "POST"
+  uri                     = var.lambda_streaming_invoke_arn
 
-  connection_type = "VPC_LINK"
-  connection_id   = aws_apigatewayv2_vpc_link.this.id
+  # §7.0 — la réponse est transmise au fil de l'eau. Dans ce mode, le plafond de 29 s des
+  # intégrations bufferisées ne s'applique pas ; il est porté à 15 minutes.
+  response_transfer_mode = "STREAM"
+  timeout_milliseconds   = each.value.timeout_milliseconds
+}
 
-  # Le VPC Link v2 ne porte pas seul la cible : PutIntegration exige `integration_target`
-  # des lors que `connection_id` reference un VPC Link v2 (l'ARN de l'ALB), faute de quoi
-  # l'API renvoie « IntegrationTarget is required for VpcLinkV2 ». `uri` reste la valeur
-  # d'en-tete Host, elle ne route plus la requete.
-  integration_target = var.alb_arn
+# Seules les deux routes déclarées peuvent invoquer la fonction, sur ce REST API.
+resource "aws_lambda_permission" "api_gateway" {
+  for_each = local.routes
 
-  # §7.0 — réglage par méthode et non par API.
-  response_transfer_mode = each.value.transfer_mode
+  statement_id  = "ApiGateway-${each.key}"
+  action        = "lambda:InvokeFunction"
+  function_name = var.lambda_function_name
+  principal     = "apigateway.amazonaws.com"
 
-  timeout_milliseconds = var.integration_timeout_milliseconds
-
-  request_parameters = each.value.integration_params
-
-  lifecycle {
-    precondition {
-      condition     = var.integration_timeout_milliseconds <= var.integration_timeout_quota_milliseconds
-      error_message = "Le plafond d'integration demande depasse le quota du compte. Relever « Maximum integration timeout in milliseconds » dans Service Quotas pour API Gateway, puis porter integration_timeout_quota_milliseconds a la meme valeur."
-    }
-  }
+  # Un paramètre de chemin est remplacé par `*` : API Gateway n'y met pas son nom.
+  source_arn = "${aws_api_gateway_rest_api.this.execution_arn}/*/${each.value.http_method}/${join("/", [
+    for part in each.value.path_parts : startswith(part, "{") ? "*" : part
+  ])}"
 }
 
 # §7.4, précondition 9 de §16.5 — mécanisme de chemin unique : **non tenu**.

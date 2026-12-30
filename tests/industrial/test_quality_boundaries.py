@@ -68,17 +68,25 @@ def statement_slice(source: str, sid: str) -> str:
 
 
 class IamBoundaryIndustrialTests(unittest.TestCase):
-    def test_v1_iam_001_runtime_policy_allows_only_facade_and_denies_others(self) -> None:
+    def test_v1_iam_001_runtime_policy_allows_only_application_roles_and_denies_others(self) -> None:
+        # La liste est close : la facade V1 et le service V2 (V2-ADR-021), rien d'autre.
+        self.assertIn(
+            """  agent_runtime_invoker_role_arns = concat(
+    [module.agent_api_facade.role_arn],
+    module.fastapi_lambda[*].role_arn,
+  )""",
+            RUNTIME_TF,
+        )
         block = extract_hcl_block(
             RUNTIME_TF,
             'data "aws_iam_policy_document" "agent_runtime_invocation_boundary"',
         )
-        self.assertIn('sid     = "AllowOnlySecurityFacadeRole"', block)
-        self.assertIn('identifiers = [module.agent_api_facade.role_arn]', block)
+        self.assertIn('sid     = "AllowOnlyApplicationRoles"', block)
+        self.assertIn('identifiers = local.agent_runtime_invoker_role_arns', block)
         self.assertIn('sid     = "DenyOtherRuntimeInvokers"', block)
         self.assertIn('test     = "ArnNotEquals"', block)
         self.assertIn('variable = "aws:PrincipalArn"', block)
-        self.assertIn('values   = [module.agent_api_facade.role_arn]', block)
+        self.assertIn('values   = local.agent_runtime_invoker_role_arns', block)
         self.assertIn('sid     = "DenyUnverifiedRuntimeUserDelegation"', block)
         self.assertEqual(block.count('"bedrock-agentcore:InvokeAgentRuntime"'), 2)
         self.assertEqual(block.count('"bedrock-agentcore:InvokeAgentRuntimeForUser"'), 1)

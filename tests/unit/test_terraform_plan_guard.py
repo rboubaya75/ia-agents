@@ -216,6 +216,14 @@ class TerraformPlanGuardTests(unittest.TestCase):
 
         self.assertEqual(found["status"], "skipped")
 
+    def test_keepalive_must_fit_the_tolerated_silence(self) -> None:
+        for keepalive, expected in ((15, "pass"), ("15", "pass"), (16, "fail")):
+            with self.subTest(keepalive=keepalive):
+                plan = {"variables": {"sse_keepalive_seconds": {"value": keepalive}}}
+                found = guard.evaluate_guard_rules(plan)[2]
+                self.assertEqual(found["status"], expected)
+        self.assertEqual(guard.evaluate_guard_rules({})[2]["status"], "skipped")
+
     def test_metadata_round_trip_and_tamper_detection(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

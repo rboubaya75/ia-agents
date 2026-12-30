@@ -37,7 +37,7 @@ Exigences
 ## Cible technique V2
 
 - Python 3.12 et FastAPI ;
-- backend applicatif sur ECS/Fargate ;
+- backend applicatif FastAPI sur Lambda ;
 - agents custom sous `/agents` ;
 - Strands ou LangGraph derrière un adapter optionnel ;
 - Bedrock AgentCore Runtime comme runtime d’exécution uniquement ;
@@ -67,7 +67,7 @@ Browser / React
        -> S3 privé
        -> API Gateway + Cognito
             -> frontière applicative à décider par ADR
-                 -> FastAPI sur ECS/Fargate
+                 -> FastAPI sur Lambda
                       -> APIs conversation et documents
                       -> ingestion et retrieval applicatifs
                  -> AgentCore Runtime IAM-only
@@ -109,7 +109,7 @@ Cette vue est un point de départ. Le chemin d’ingress, la répartition FastAP
 
 ## Catalogue LLD initial
 
-1. plateforme AWS, réseau, ECS et FastAPI ;
+1. plateforme AWS et FastAPI ;
 2. RAG et ingestion documentaire ;
 3. agents et orchestration ;
 4. AgentCore Gateway MCP et tools ;

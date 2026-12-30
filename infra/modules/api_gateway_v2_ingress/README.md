@@ -1,11 +1,11 @@
 # `api_gateway_v2_ingress`
 
 Chemin d'ingress du socle V2 (`V2-LLD-001` §7) : **CloudFront → API Gateway REST
-Regional → VPC Link V2 → ALB interne → tâches ECS `fastapi`**.
+Regional → Lambda (FastAPI)** (`V2-ADR-021`).
 
-Ce module porte le segment API Gateway et VPC Link. L'ALB, le cluster et les tâches
-appartiennent à `vpc_ecs_platform` ; le comportement CloudFront `/api/*` appartient à
-`frontend_static_site`, qui l'ajoute lorsque son entrée `api_origin` est renseignée.
+Ce module porte le segment API Gateway. La fonction appartient à `fastapi_lambda` ; le
+comportement CloudFront `/api/*` appartient à `frontend_static_site`, qui l'ajoute lorsque
+son entrée `api_origin` est renseignée.
 
 ---
 
@@ -19,10 +19,13 @@ donc le seul support possible de la précondition 9 de §16.5. Le REST API accep
 outre une politique de ressource, mais celle-ci s'est révélée hors d'état de porter
 l'exigence — voir plus bas.
 
-**`responseTransferMode` réglé par méthode** (§7.0). `STREAM` sur la route
-conversationnelle, `BUFFERED` sur l'annulation. Les deux routes sont déclarées
-nommément plutôt que couvertes par un `{proxy+}` : le mode se règle par méthode, et une
-route générique n'aurait aucun réglage opposable au plan Terraform.
+**Réponse diffusée sur les deux routes** (`V2-ADR-021`). `STREAM` lève le plafond de 29 s
+et transmet chaque fragment dès son émission. L'annulation l'utilise aussi : le mode de
+réponse se règle sur l'adaptateur, donc pour la fonction entière. L'intégration doit viser
+`response_streaming_invoke_arn` ; `invoke_arn` attendrait la fin de la réponse.
+
+**Deux routes nommées, pas de `{proxy+}`.** Une route absente du plan n'est pas joignable,
+et la permission d'invocation de la fonction se limite à ces deux chemins.
 
 **Le jeton traverse sans être consommé** (§7.1.2). L'authorizer Cognito lit
 `Authorization` et le laisse intact pour l'intégration ; FastAPI revérifie la signature
@@ -89,16 +92,8 @@ autorité porte ce réglage.
 
 | Écart | Attendu | État livré | Motif |
 |---|---|---|---|
-| Listener ALB en clair | §7 : HTTPS 443, certificat ACM | HTTP 80 sur activation explicite | ACM n'émet pas pour le nom généré de l'ALB. Sans domaine possédé ni CA privée, l'alternative est « aucun listener », donc aucun chemin. Porté par `alb_plaintext_listener_enabled` du socle, faux par défaut. |
 | WAF au stage | §7.4, précondition 8 | Optionnel, `web_acl_arn` vide par défaut | La précondition n'est pas vérifiée. Vide, le WAF ne subsiste que sur CloudFront et le risque résiduel est acté — pas constaté. |
-| Repli VPC Link V1 + NLB | Précondition 4 de §16.5 | Non implémenté | Le module prend la voie nominale, VPC Link V2 direct vers l'ALB. Le repli ajoute un NLB, un saut réseau et un coût que §14.4 n'a pas provisionnés : il doit rester une décision, pas un glissement d'implémentation. Si l'apply échoue sur la précondition 4, c'est ce repli qu'il faut écrire. |
 | Route 53 et domaine personnalisé | §8 | Absents | Aucun domaine n'est possédé. L'entrée publique est le domaine CloudFront. |
-| Plafond d'intégration à 29 s | §7.3 : borne `deadlineEpochMs`, jusqu'à 15 min | 29 000 ms | Le plafond est un quota de compte, `Maximum integration timeout in milliseconds`, à 29 000 par défaut. Il est relevable sur une REST API Regional — le type retenu en §7.0 — mais au prix d'une réduction du quota de débit du compte, et sur demande dans Service Quotas. Tant qu'elle n'est pas obtenue, une réponse conversationnelle dépassant 29 s est coupée par la passerelle. Porté par `integration_timeout_quota_milliseconds` ; une valeur demandée au-delà échoue au plan, pas au `PutIntegration`. |
-
-Ce que dégrade exactement le listener en clair : le tronçon VPC Link → ALB circule en
-HTTP **dans les sous-réseaux privés du VPC**. TLS reste terminé à CloudFront puis à API
-Gateway ; aucun trafic en clair ne quitte le VPC. Le risque résiduel est l'observation
-intra-VPC, que les Security Groups de §6 bornent déjà.
 
 ---
 
@@ -106,18 +101,17 @@ intra-VPC, que les Security Groups de §6 bornent déjà.
 
 | Variable | Rôle |
 |---|---|
-| `vpc_link_subnet_ids`, `vpc_link_security_group_ids` | ENIs du VPC Link — les sous-réseaux privés et `sg-vpc-link` du socle |
-| `alb_dns_name`, `alb_arn`, `alb_listener_scheme`, `alb_listener_port` | Cible de l'intégration privée, fournis par les sorties du socle. `alb_arn` alimente `integration_target`, exigé par PutIntegration dès que `connection_id` référence un VPC Link v2 |
+| `lambda_function_name`, `lambda_streaming_invoke_arn` | Fonction cible, fournie par `fastapi_lambda` |
+| `conversation_timeout_milliseconds` | Durée maximale d'une réponse, supérieure à celle de la fonction ; 15 minutes au plus |
 | `cognito_user_pool_arn` | Pool adossant l'authorizer (§7.1) |
 | `authorization_scopes` | Non vide = la passerelle attend un **jeton d'accès** ; vide = un jeton d'identité. Ce réglage choisit le type de jeton, pas un droit métier |
-| `conversation_response_transfer_mode` | `STREAM` par défaut ; `BUFFERED` est le repli de la précondition 3 |
 | `origin_verify_secret` | Valeur partagée avec CloudFront, 32 caractères minimum |
 | `manage_account_cloudwatch_role` | Vrai par défaut. Faux suppose que la région porte déjà un rôle de journalisation valide |
 | `web_acl_arn` | Web ACL du stage ; vide = WAF sur CloudFront seul |
 
 ## Sorties principales
 
-`rest_api_id`, `stage_arn`, `invoke_url`, `api_host_name`, `origin_path`, `vpc_link_id`,
+`rest_api_id`, `stage_arn`, `invoke_url`, `api_host_name`, `origin_path`,
 `access_log_group_name`.
 
 `api_host_name` et `origin_path` alimentent directement `api_origin` de

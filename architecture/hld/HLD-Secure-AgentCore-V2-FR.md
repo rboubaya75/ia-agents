@@ -1,15 +1,18 @@
 # HLD — Secure AgentCore V2
 
-- **Version :** 0.6
+- **Version :** 0.7
 - **Branche :** `migration/secure-agentcore-v2`
 - **Baseline :** Secure AgentCore V1 au commit `20d4b12cb4666fe66eefbdf6b1605fe8f74daa03`
-- **Statut :** Approved — les vingt ADR du corpus V2 sont `Accepted` (§17) ; six LLD restent à
+- **Statut :** Approved — les ADR du corpus V2 sont `Accepted`, sauf `V2-ADR-007`, remplacé (§17) ; six LLD restent à
   rédiger (§18) et dépendent de ce document.
 - **Environnement initial :** `test`
 
+> **Révision v0.7 :** FastAPI s’exécute sur Lambda et non plus sur ECS/Fargate (`V2-ADR-021`, qui
+> remplace `V2-ADR-007`). Les mentions restantes d’ECS concernent l’ingestion applicative, cible V3.
+
 ## 1. Résumé exécutif
 
-La V2 étend la plateforme agentique V1 avec un backend applicatif FastAPI sur ECS/Fargate, un RAG fondé sur S3 Vectors (via Bedrock Knowledge Bases en phase V2, pipeline applicatif en cible V3 — `V2-ADR-019`), un pipeline d’ingestion documentaire, des agents custom découplés de leur framework et une observabilité distribuée OpenTelemetry/CloudWatch.
+La V2 étend la plateforme agentique V1 avec un backend applicatif FastAPI sur Lambda, un RAG fondé sur S3 Vectors (via Bedrock Knowledge Bases en phase V2, pipeline applicatif en cible V3 — `V2-ADR-019`), un pipeline d’ingestion documentaire, des agents custom découplés de leur framework et une observabilité distribuée OpenTelemetry/CloudWatch.
 
 Le HLD ne remplace pas les ADR. Les points structurants encore ouverts sont explicitement listés et doivent être décidés avant passage du document au statut `Approved`.
 
@@ -47,8 +50,8 @@ Utilisateurs
   -> CloudFront + WAF
        -> S3 privé : frontend React
        -> API Gateway : front-door API
-            -> VPC Link (intégration privée) → ALB interne (`V2-ADR-001`)
-                 -> FastAPI sur ECS/Fargate
+            -> intégration Lambda en réponse diffusée (`V2-ADR-021`)
+                 -> FastAPI sur Lambda
                       -> services conversation, documents et administration
                       -> orchestrateur applicatif
                       -> pipeline d’ingestion
@@ -91,9 +94,9 @@ Données
 | WAF | Protection L7, limitation et règles managées/custom selon risques |
 | Cognito | Authentification et émission des tokens |
 | API Gateway | Front-door API, JWT, CORS, throttling, logs et routage. La route conversationnelle est un **REST API en mode `STREAM`** ; les routes non diffusantes peuvent rester sur HTTP API (`V2-ADR-011`, §6.5) |
-| Couche d’ingress sécurisée | Reconstruction de l’identité, schémas, quotas et normalisation ; VPC Link → ALB interne → FastAPI (`V2-ADR-001`) |
-| FastAPI sur ECS/Fargate | APIs applicatives, documents, orchestration, administration et contrôles métier |
-| ECS (Fargate) | Runtime des services applicatifs non agentiques et workers |
+| Couche d’ingress sécurisée | Reconstruction de l’identité, schémas, quotas et normalisation ; API Gateway → FastAPI (`V2-ADR-001`, `V2-ADR-021`) |
+| FastAPI sur Lambda | APIs applicatives, documents, orchestration, administration et contrôles métier |
+| AWS Lambda | Exécution du service FastAPI. La plateforme des workers d’ingestion, cible V3, reste à choisir |
 | AgentCore Runtime | Exécution des agents custom et intégration modèle/Memory/tools |
 | Bedrock Converse API | Invocation des modèles configurables |
 | AgentCore Memory | Préférences et mémoire autorisée, isolée par acteur |
@@ -102,7 +105,7 @@ Données
 | DynamoDB | Métadonnées documentaires, états, idempotence et données métier |
 | OpenTelemetry | Instrumentation standard des traces, métriques et logs |
 | CloudWatch | Centralisation, dashboards, alarmes et investigations |
-| Terraform | Provisionnement AWS, y compris définitions de tâches et services ECS |
+| Terraform | Provisionnement AWS, y compris la fonction Lambda et son image |
 | GitLab CI | Qualité, sécurité, plan, build, promotion et déploiement via OIDC AWS |
 
 ## 6. Flux principaux
@@ -258,15 +261,15 @@ avant de la relayer, sans option pour l’en empêcher : le client reçoit un bl
 streaming est alors émulé de fait, sans que rien ne le signale.
 
 `V2-ADR-011` tranche ce point : la route conversationnelle passe par un **API Gateway REST API en
-mode `responseTransferMode = STREAM`**, endpoint Regional, via VPC Link V2 vers l’ALB interne. Deux
+mode `responseTransferMode = STREAM`**, endpoint Regional, vers la fonction Lambda. Deux
 conséquences portées par ce choix :
 
 - le plafond de durée d’un flux passe de 29 secondes à **15 minutes**. Le mode asynchrone
   (`operationId` et endpoint de reprise) cesse d’être le contournement d’une limite pour devenir un
   mécanisme de reprise après déconnexion réseau ;
 - un **keep-alive est obligatoire** : un tour agentique appelant un tool lent peut rester silencieux
-  plusieurs dizaines de secondes et faire tomber le flux sans lui. L’idle timeout de l’ALB devient
-  un paramètre critique, et non plus un réglage par défaut.
+  plusieurs dizaines de secondes et faire tomber le flux sans lui. CloudFront coupe un
+  flux silencieux après 60 secondes, API Gateway après 5 minutes.
 
 Le mode effectivement servi — `native` ou `emulated` — est **déclaré au client** dans le premier
 événement du flux : aucune dégradation silencieuse. L’annulation, que SSE ne sait pas transporter
@@ -300,7 +303,7 @@ frontend (`EventSource`) est couverte par `V2-LLD-010`.
                          │ (jamais le JWT lui-même au-delà de ce point)
                          ▼
 ┌──────────────── Zone applicative ───────────────┐
-│ FastAPI sur ECS/Fargate                           │
+│ FastAPI sur Lambda                                │
 │  - autorisation métier (RBAC/ABAC)                │
 │  - retrieval, construction du contexte RAG        │
 └───────────────────────┬───────────────────────────┘
@@ -341,7 +344,7 @@ si Runtime l'a déjà construite.
 
 - API Gateway après validation JWT ;
 - couche d’ingress sécurisée ;
-- workloads ECS identifiés ;
+- fonction Lambda identifiée par son rôle ;
 - AgentCore Runtime avec resource policy ;
 - Gateway MCP avec resource policy ;
 - tools autorisés et données filtrées par identité.
@@ -382,24 +385,18 @@ Chaque flèche correspond à une capacité de la [CAM](capability-allocation-mat
 Identity & Access Management) : ce diagramme est la vue dynamique de ce que la CAM attribue de
 façon statique.
 
-## 8. Architecture ECS initiale
+## 8. Architecture d’exécution
 
-La cible prévoit :
+Le service FastAPI s’exécute sur Lambda, hors VPC (`V2-ADR-021`) :
 
-- plusieurs zones de disponibilité ;
-- launch type Fargate (`V2-ADR-007`) ;
-- services ECS séparés par fonction ;
-- rôles IAM de tâche par workload (Task IAM Roles) ;
-- Security Groups par tâche (réseau `awsvpc` natif à Fargate) ;
-- ingress interne contrôlé ;
-- autoscaling (ECS Service Auto Scaling) ;
-- déploiements contrôlés (`minimumHealthyPercent`, circuit breaker ECS) ;
-- probes de santé (health checks conteneur et cible du load balancer) ;
-- graceful shutdown ;
-- images ECR immuables et scannées ;
-- secrets récupérés depuis Secrets Manager.
+- plusieurs zones de disponibilité, sans dimensionnement à gérer ;
+- une exécution par requête en cours, donc un état partagé hors de la mémoire du service ;
+- un rôle IAM propre au service ;
+- une image ECR immuable et scannée, désignée par digest ;
+- une vérification de `/ready` dans Lambda après chaque déploiement.
 
-Le LLD plateforme doit définir les choix réseau, calcul, endpoints privés, DNS, certificats, contrôleurs et règles d’egress.
+La plateforme de l’ingestion applicative, cible V3, reste à choisir : `V2-ADR-004` supposait un cluster
+ECS qui n’existe plus.
 
 ## 9. Architecture RAG
 
@@ -463,7 +460,7 @@ Le HLD impose au minimum :
 - IAM least privilege et resource policies ;
 - KMS ;
 - Secrets Manager ;
-- segmentation réseau ECS (Security Groups par tâche) ;
+- rôle IAM dédié au service, limité au Runtime configuré et au registre d’annulation ;
 - contrôle de l’egress ;
 - images signées et SBOM ;
 - validation des uploads ;
@@ -500,14 +497,14 @@ Métriques :
 - coût estimé ;
 - embeddings générés ;
 - qualité et latence du retrieval ;
-- saturation ECS ;
+- exécutions Lambda simultanées, durée et démarrages à froid ;
 - throttling ;
 - erreurs, refus et dégradations ;
 - volume et coût de stockage.
 
 ## 14. Disponibilité, sauvegarde et reprise
 
-- architecture ECS multi-AZ ;
+- plusieurs zones de disponibilité, assurées par Lambda ;
 - autoscaling et déploiements contrôlés (`minimumHealthyPercent`) ;
 - retries bornés avec jitter pour opérations sûres ;
 - idempotence des traitements asynchrones ;
@@ -527,7 +524,7 @@ Commit
   -> secret scan, SAST, dépendances, SBOM
   -> build image immutable et signature
   -> Terraform fmt/init/validate/plan
-  -> déploiement contrôlé par environnement (nouvelle révision de task definition ECS)
+  -> déploiement contrôlé par environnement (nouvelle image, désignée par digest)
   -> tests smoke et E2E
   -> preuves archivées
   -> promotion du même artefact
@@ -551,7 +548,7 @@ GitLab CI avec OIDC AWS est la cible. Les workflows GitHub Actions V1 ne sont re
 
 ### Ajouté
 
-- ECS et FastAPI ;
+- FastAPI sur Lambda ;
 - RAG S3 Vectors ;
 - ingestion ;
 - agents custom structurés ;
@@ -561,7 +558,7 @@ GitLab CI avec OIDC AWS est la cible. Les workflows GitHub Actions V1 ne sont re
 
 ### Décidé par ADR
 
-- Lambda Security Facade remplacée par FastAPI sur ECS/Fargate pour la couche applicative (`V2-ADR-001`) ;
+- Lambda Security Facade remplacée par FastAPI sur Lambda pour la couche applicative (`V2-ADR-001`, `V2-ADR-021`) ;
 - streaming SSE sur API Gateway REST API en mode `STREAM`, avec keep-alive obligatoire et
   annulation par appel dédié (`V2-ADR-011`, cf. §6.5) ;
 - orchestration : FastAPI coordonne les appels à Runtime, Runtime exécute les agents custom (`V2-ADR-002`) ;
@@ -571,7 +568,7 @@ GitLab CI avec OIDC AWS est la cible. Les workflows GitHub Actions V1 ne sont re
 
 ### À détailler en LLD
 
-- dimensionnement fin du calcul ECS (tailles de tâche, capacité) — `V2-LLD-001` ;
+- mémoire, concurrence et démarrage à froid de la fonction — `V2-LLD-001` ;
 - noms et format des en-têtes de propagation des claims entre API Gateway et FastAPI — `V2-LLD-001`.
 
 ### Non applicable
@@ -580,7 +577,7 @@ GitLab CI avec OIDC AWS est la cible. Les workflows GitHub Actions V1 ne sont re
 
 ## 17. État des décisions architecturales
 
-Les vingt ADR du corpus V2 sont `Accepted`. Aucune décision structurante ne reste ouverte.
+Les ADR du corpus V2 sont `Accepted`, sauf `V2-ADR-007`, remplacé par `V2-ADR-021`. Aucune décision structurante ne reste ouverte.
 
 ### Gate V2-G1 — frontière, plateforme et données
 
@@ -590,7 +587,7 @@ Les vingt ADR du corpus V2 sont `Accepted`. Aucune décision structurante ne res
 - `V2-ADR-004` : pipeline d’ingestion et reprise (cible V3 ; volet implémentation V2 superseded par `V2-ADR-019`) ;
 - `V2-ADR-005` : orchestration agents et adapter ;
 - `V2-ADR-006` : modèle d’identité et isolation ;
-- `V2-ADR-007` : réseau et calcul ECS ;
+- `V2-ADR-007` : réseau et calcul ECS — remplacé par `V2-ADR-021` ;
 - `V2-ADR-008` : observabilité et propagation du contexte ;
 - `V2-ADR-009` : GitLab CI et promotion ;
 - `V2-ADR-010` : sauvegarde, restauration et réhydratation ;
@@ -611,7 +608,8 @@ Les vingt ADR du corpus V2 sont `Accepted`. Aucune décision structurante ne res
 - `V2-ADR-017` : classification documentaire et conservation ;
 - `V2-ADR-018` : stratégie de tests RAG — non-régression contre une baseline versionnée, dataset de
   retrieval déterministe et bloquant ;
-- `V2-ADR-020` : transport et ancrage de confiance de l’identité.
+- `V2-ADR-020` : transport et ancrage de confiance de l’identité ;
+- `V2-ADR-021` : FastAPI sur Lambda en réponse diffusée, registre d’annulation DynamoDB.
 
 ### Préconditions à prouver avant implémentation
 

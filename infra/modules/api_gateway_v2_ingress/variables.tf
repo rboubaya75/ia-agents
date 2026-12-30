@@ -10,46 +10,17 @@ variable "common_tags" {
 }
 
 # ---------------------------------------------------------------------------
-# Cible privée — V2-LLD-001 §7
+# Cible — V2-ADR-021
 # ---------------------------------------------------------------------------
 
-variable "vpc_link_subnet_ids" {
-  type        = list(string)
-  description = "Sous-reseaux prives portant les ENIs du VPC Link (V2-LLD-001 §2.2)."
-}
-
-variable "vpc_link_security_group_ids" {
-  type        = list(string)
-  description = "Security groups des ENIs du VPC Link, `sg-vpc-link` du socle (V2-LLD-001 §6.1)."
-}
-
-variable "alb_dns_name" {
+variable "lambda_function_name" {
   type        = string
-  description = "Nom DNS de l'ALB interne, cible de l'integration privee."
+  description = "Fonction invoquee par les routes. Le module lui accorde la permission d'invocation."
 }
 
-# Le Host attendu par les taches (`uri`) et la cible reellement joignable par le VPC
-# Link v2 (`integration_target`) sont deux informations distinctes depuis que l'API
-# Gateway REST route au travers d'un VPC Link v2 : l'ARN designe l'ALB au niveau
-# reseau, le DNS reste la valeur d'en-tete Host vue par l'integration HTTP_PROXY.
-variable "alb_arn" {
+variable "lambda_streaming_invoke_arn" {
   type        = string
-  description = "ARN de l'ALB interne. Requis par `integration_target` pour toute integration REST API adossee a un VPC Link v2 (V2-LLD-001 §7)."
-}
-
-variable "alb_listener_scheme" {
-  type        = string
-  description = "Schema de l'URI d'integration : https en nominal, http sur le repli en clair du socle."
-
-  validation {
-    condition     = contains(["http", "https"], var.alb_listener_scheme)
-    error_message = "alb_listener_scheme doit valoir http ou https."
-  }
-}
-
-variable "alb_listener_port" {
-  type        = number
-  description = "Port du listener actif de l'ALB interne."
+  description = "ARN d'invocation en reponse diffusee (`response_streaming_invoke_arn`), et non `invoke_arn`."
 }
 
 # ---------------------------------------------------------------------------
@@ -85,48 +56,13 @@ variable "authorization_scopes" {
 # Streaming — V2-LLD-001 §7.0, §7.3
 # ---------------------------------------------------------------------------
 
-# §7.0 regle `responseTransferMode` par methode. STREAM est le mode nominal de la route
-# conversationnelle ; la precondition 3 de §16.5 prevoit le repli `BUFFERED`, ou le flux
-# reste servi mais arrive d'un bloc — le client l'apprend par le champ `streaming` de
-# l'evenement `meta`, jamais par surprise.
-variable "conversation_response_transfer_mode" {
-  type        = string
-  description = "Mode de transfert de la route conversationnelle (V2-LLD-001 §7.0)."
-  default     = "STREAM"
-
-  validation {
-    condition     = contains(["STREAM", "BUFFERED"], var.conversation_response_transfer_mode)
-    error_message = "conversation_response_transfer_mode doit valoir STREAM ou BUFFERED."
-  }
-}
-
-variable "integration_timeout_milliseconds" {
+variable "conversation_timeout_milliseconds" {
   type        = number
-  description = "Plafond d'une invocation d'integration. Borne `deadlineEpochMs` de V2-LLD-003 §5.2.2 (V2-LLD-001 §7.3)."
-  default     = 29000
+  description = "Duree maximale d'une reponse conversationnelle vue de la passerelle. Doit depasser celle de la fonction, demarrage a froid compris."
 
   validation {
-    condition     = var.integration_timeout_milliseconds >= 50 && var.integration_timeout_milliseconds <= 900000
-    error_message = "Le plafond d'integration doit valoir au moins 50 ms et tenir dans les 15 minutes de V2-LLD-001 §7.3."
-  }
-}
-
-# Le plafond d'integration n'est pas une constante d'API Gateway mais un quota de
-# compte : « Maximum integration timeout in milliseconds » vaut 29 000 par defaut et
-# n'est relevable que pour les REST API Regional et privees — le type retenu en §7.0 —
-# au prix d'une reduction du quota de debit du compte.
-#
-# Le declarer en variable rend l'ecart opposable au plan. Sans lui, un plafond
-# superieur au quota ne se decouvre qu'au PutIntegration, c'est-a-dire au milieu d'un
-# apply deja partiellement joue.
-variable "integration_timeout_quota_milliseconds" {
-  type        = number
-  description = "Quota « Maximum integration timeout in milliseconds » du compte. 29000 est le defaut AWS ; relever cette valeur une fois l'augmentation obtenue."
-  default     = 29000
-
-  validation {
-    condition     = var.integration_timeout_quota_milliseconds >= 50
-    error_message = "Le quota d'integration d'API Gateway ne descend pas sous 50 ms."
+    condition     = var.conversation_timeout_milliseconds >= 50 && var.conversation_timeout_milliseconds <= 900000
+    error_message = "En mode STREAM, API Gateway accepte de 50 ms a 900 000 ms (15 minutes)."
   }
 }
 
@@ -169,7 +105,7 @@ variable "log_retention_days" {
 
 variable "logs_kms_key_arn" {
   type        = string
-  description = "CMK chiffrant les journaux d'acces (V2-LLD-001 §12.1). La cle doit autoriser logs.<region>.amazonaws.com sur le contexte /aws/apigateway/* : celle du socle ne couvre que /ecs/ et le journal d'effacement."
+  description = "CMK chiffrant les journaux d'acces (V2-LLD-001 §12.1). La cle doit autoriser logs.<region>.amazonaws.com sur le contexte /aws/apigateway/* : sans quoi la creation du groupe echoue."
   default     = ""
 }
 

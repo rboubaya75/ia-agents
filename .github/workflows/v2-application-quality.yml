@@ -1,6 +1,6 @@
 name: V2 Application Quality
 
-# Porte de qualite du chemin V2 (ECS/Fargate + FastAPI). Distincte de
+# Porte de qualite du chemin V2 (FastAPI sur Lambda). Distincte de
 # test-application-quality.yml, qui installe les dependances AgentCore Runtime du
 # chemin V1 : les deux arbres de dependances n'ont rien en commun et les melanger
 # ferait echouer pip check.
@@ -14,6 +14,10 @@ on:
       - "agents/**"
       - "frontend/**"
       - "Dockerfile"
+      - "infra/environments/test/**"
+      - "infra/modules/**"
+      - "scripts/verify_lambda_service.py"
+      - "tests/unit/test_v2_*.py"
       - ".dockerignore"
       - ".github/workflows/v2-application-quality.yml"
       - ".github/workflows/v2-platform-deploy.yml"
@@ -24,6 +28,10 @@ on:
       - "agents/**"
       - "frontend/**"
       - "Dockerfile"
+      - "infra/environments/test/**"
+      - "infra/modules/**"
+      - "scripts/verify_lambda_service.py"
+      - "tests/unit/test_v2_*.py"
       - ".dockerignore"
       - ".github/workflows/v2-application-quality.yml"
       - ".github/workflows/v2-platform-deploy.yml"
@@ -50,7 +58,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
 
       # La version doit suivre celle du Dockerfile : une source qui compile en 3.12
-      # mais pas dans l'image ne serait vue qu'au demarrage de la tache ECS.
+      # mais pas dans l'image ne serait vue qu'au demarrage de la fonction.
       - name: Setup Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
@@ -112,6 +120,11 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}
         run: python tests/unit/test_agentcore_runtime_adapter.py -v
+
+      - name: Verify shared cancellation contract
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: python tests/unit/test_v2_cancellation.py -v
 
       - name: Audit Python dependencies
         run: python -m pip_audit --strict --requirement app/requirements.txt
@@ -176,9 +189,8 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      # linux/amd64 et non arm64 : la task definition ne declare pas de
-      # runtime_platform, donc ECS Fargate prend le defaut LINUX/X86_64. Une image
-      # arm64 serait acceptee par ECR et rejetee au demarrage de la tache.
+      # linux/amd64 et non arm64 : c'est l'architecture declaree par le module
+      # fastapi_lambda. Une image arm64 serait acceptee par ECR et refusee par Lambda.
       - name: Build image
         run: docker build --platform linux/amd64 --tag fastapi-v2:ci .
 
@@ -194,6 +206,7 @@ jobs:
       - name: Verify image payload
         run: |
           docker run --rm --interactive fastapi-v2:ci python - <<'PY'
+          import os
           import pathlib
 
           import agents.domain.orchestrator  # noqa: F401
@@ -204,6 +217,12 @@ jobs:
           if not prompt.is_file():
               raise SystemExit(f"Prompt systeme absent de l'image: {prompt}")
           print("Module agents et prompts presents dans l'image")
+
+          # Sans cet executable, Lambda demarrerait l'image et n'obtiendrait jamais de
+          # reponse : rien ne relaierait les invocations vers uvicorn.
+          adapter = pathlib.Path("/opt/extensions/lambda-adapter")
+          if not adapter.is_file() or not os.access(adapter, os.X_OK):
+              raise SystemExit("AWS Lambda Web Adapter absent de l'image")
           PY
 
       - name: Start container

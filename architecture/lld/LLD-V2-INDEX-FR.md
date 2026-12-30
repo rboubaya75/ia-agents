@@ -121,6 +121,9 @@ Une dépendance ADR marquée dans ce catalogue est bloquante lorsqu'elle affecte
 
 ### V2-LLD-001 — Plateforme AWS, réseau, ECS et FastAPI
 
+> `V2-ADR-021` remplace ECS par Lambda. Le LLD indique en tête les sections encore applicables ; sa
+> réécriture suivra le premier déploiement réussi.
+
 Doit définir : topologie VPC et subnets, endpoints AWS, egress, dimensionnement du calcul ECS, services, identités de workloads (Task IAM Roles), Security Groups, ingress/API Gateway, DNS, certificats, autoscaling, déploiements contrôlés, health, readiness et graceful shutdown.
 
 Conformément à `V2-ADR-011`, la route conversationnelle est servie par un API Gateway **REST API Regional** en mode `responseTransferMode = STREAM` via **VPC Link V2** vers l'ALB interne. L'`idle_timeout` de l'ALB et l'intervalle de keep-alive SSE sont liés par un invariant vérifié au plan, et l'ALB est délibérément la contrainte la plus serrée de la chaîne.

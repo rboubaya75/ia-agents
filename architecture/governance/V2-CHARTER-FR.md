@@ -7,7 +7,7 @@
 
 ## 1. Finalité
 
-La V2 transforme le socle agentique V1 en plateforme applicative Data et IA générative exploitable et gouvernable. Elle ajoute un backend applicatif sur ECS/Fargate, un RAG applicatif fondé sur S3 Vectors, une architecture d’agents custom, une observabilité distribuée et une chaîne CI/CD cible GitLab CI avec OIDC AWS.
+La V2 transforme le socle agentique V1 en plateforme applicative Data et IA générative exploitable et gouvernable. Elle ajoute un backend applicatif FastAPI sur Lambda, un RAG applicatif fondé sur S3 Vectors, une architecture d’agents custom, une observabilité distribuée et une chaîne CI/CD cible GitLab CI avec OIDC AWS.
 
 La V2 conserve les garanties acquises en V1 : frontière d’identité serveur, IAM least privilege, tools gouvernés, idempotence des mutations, redaction des logs et traçabilité des preuves.
 
@@ -36,7 +36,7 @@ La V1 n’est pas modifiée rétroactivement :
 
 ### 3.2 Objectifs techniques
 
-- introduire FastAPI sur ECS/Fargate ;
+- introduire FastAPI sur Lambda ;
 - utiliser Bedrock Converse API ;
 - rendre les embeddings Bedrock configurables ;
 - isoler le code métier des frameworks d’agents ;
@@ -59,7 +59,7 @@ La V1 n’est pas modifiée rétroactivement :
 
 - cadrage et gouvernance V2 ;
 - HLD et dix LLD canoniques ;
-- backend FastAPI sur ECS/Fargate ;
+- backend FastAPI sur Lambda ;
 - agents custom sous `/agents` ;
 - adapter optionnel Strands ou LangGraph ;
 - AgentCore Runtime comme runtime d’exécution ;
@@ -93,11 +93,11 @@ La V1 n’est pas modifiée rétroactivement :
 | V2-ARCH-002 | Le navigateur ne produit jamais l’identité de confiance et ne connaît pas l’URL technique AgentCore Runtime. |
 | V2-ARCH-003 | AgentCore Runtime est utilisé uniquement comme runtime d’exécution d’agents custom. |
 | V2-ARCH-004 | Les frameworks d’agents sont encapsulés derrière un adapter optionnel. |
-| V2-ARCH-005 | Le backend applicatif cible FastAPI sur Amazon ECS, launch type Fargate (cf. `V2-ADR-007` pour la comparaison de plateformes et sa justification). |
+| V2-ARCH-005 | Le backend applicatif cible FastAPI sur AWS Lambda, en réponse diffusée (`V2-ADR-021`, qui remplace `V2-ADR-007`). |
 | V2-ARCH-006 | Le RAG repose sur S3 Vectors comme magasin vectoriel. En phase V2, l'ingestion et le retrieval passent par Bedrock Knowledge Bases adossé à S3 Vectors, FastAPI conservant la propriété du filtrage tenant/ACL et de la construction du contexte ; le pipeline entièrement applicatif est la cible V3 (cf. `V2-ADR-019`, `V2-ADR-003`, `V2-ADR-004`). |
 | V2-ARCH-007 | Les modèles sont invoqués via Bedrock Converse API. |
 | V2-ARCH-008 | Les tools sont exposés et gouvernés via AgentCore Gateway MCP. |
-| V2-ARCH-009 | Terraform est le mécanisme déclaratif de référence ; les définitions de tâches et services ECS sont pilotées directement par Terraform, sans couche de templating additionnelle. Helm, spécifique à Kubernetes, est sans objet avec ECS et ne redeviendrait pertinent qu’en cas de migration future vers EKS. |
+| V2-ARCH-009 | Terraform est le mécanisme déclaratif de référence ; la fonction Lambda et son image sont pilotées directement par Terraform, sans couche de templating additionnelle. Helm, spécifique à Kubernetes, est sans objet avec ECS et ne redeviendrait pertinent qu’en cas de migration future vers EKS. |
 | V2-ARCH-010 | GitLab CI avec OIDC AWS est la cible de CI/CD V2. |
 | V2-ARCH-011 | Toute PR V2 cible `migration/secure-agentcore-v2` et ne modifie pas la baseline V1. |
 
@@ -117,7 +117,7 @@ Ces exigences doivent être précisées dans le HLD et les LLD ; elles ne consti
 
 ### Disponibilité et résilience
 
-- workloads ECS répartis sur plusieurs zones de disponibilité ;
+- service applicatif réparti sur plusieurs zones de disponibilité (assuré par Lambda) ;
 - health checks, readiness et graceful shutdown ;
 - reprise idempotente de l’ingestion ;
 - dégradation contrôlée en cas d’indisponibilité RAG, Memory, Gateway ou modèle ;
@@ -145,7 +145,7 @@ Ces exigences doivent être précisées dans le HLD et les LLD ; elles ne consti
 - architecture As-Is V1, To-Be V2 et analyse des écarts ;
 - ADR structurants ;
 - HLD V2 approuvé ;
-- `V2-LLD-001` — plateforme AWS, réseau, ECS et FastAPI ;
+- `V2-LLD-001` — plateforme AWS et FastAPI ;
 - `V2-LLD-002` — RAG et ingestion documentaire ;
 - `V2-LLD-003` — agents et orchestration ;
 - `V2-LLD-004` — AgentCore Gateway MCP et tools ;
@@ -187,7 +187,7 @@ La V2 est clôturable lorsque :
 | Prompt injection documentaire | Détournement des agents ou tools | Contenu RAG traité comme donnée non fiable et filtrage des actions. |
 | Couplage au framework agentique | Migration difficile | Adapter obligatoire et contrats applicatifs indépendants. |
 | Ingestion non idempotente | Doublons et index incohérent | Identifiants déterministes, état DynamoDB et reprise contrôlée. |
-| Dérive des coûts Bedrock/ECS | Budget imprévisible | Quotas, télémétrie de coût et tests de charge. |
+| Dérive des coûts Bedrock/Lambda | Budget imprévisible | Quotas, télémétrie de coût et tests de charge. |
 | Migration CI/CD prématurée | Perte des gates V1 | Parité démontrée avant retrait des workflows existants. |
 | Mauvaise cible de PR | Pollution de la baseline V1 | Branches V2 créées depuis et fusionnées vers `migration/secure-agentcore-v2`. |
 

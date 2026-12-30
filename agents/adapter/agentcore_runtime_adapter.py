@@ -141,6 +141,9 @@ class AgentCoreRuntimeAdapter:
 
             self._client = boto3.client(
                 "bedrock-agentcore",
+                # Read from the ARN: boto3 ignores AWS_REGION, and the Runtime may live
+                # in another region than the service.
+                region_name=self._runtime_arn.split(":")[3],
                 config=Config(
                     connect_timeout=self._connect_timeout,
                     read_timeout=self._read_timeout,

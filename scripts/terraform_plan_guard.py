@@ -62,8 +62,7 @@ CRITICAL_RESOURCE_TYPES = frozenset(
 #
 # Three are boolean, two are numeric bounds. The numeric ones are checked on the
 # plan, therefore on the values actually applied, which is what distinguishes them
-# from a Terraform variable `validation` block: a tfvars overriding one side of the
-# §7.3 invariant without the other is exactly the case a per-variable check misses.
+# from a Terraform variable `validation` block.
 # ---------------------------------------------------------------------------
 
 GUARD_RULES_REFERENCE = "V2-LLD-001 §16.6"
@@ -89,7 +88,10 @@ SINGLE_PATH_MECHANISM_TYPES = frozenset(
     }
 )
 
-ALB_IDLE_TIMEOUT_CEILING_SECONDS = 300
+# Shortest silence tolerated between the browser and FastAPI: `origin_read_timeout` of the
+# CloudFront API origin (module frontend_static_site). API Gateway allows 300 s
+# (V2-ADR-021).
+STREAM_IDLE_TIMEOUT_SECONDS = 60
 SSE_KEEPALIVE_MULTIPLIER = 4
 JWKS_STALE_TOLERANCE_CEILING_SECONDS = 86400
 
@@ -237,21 +239,13 @@ def _rule_log_cmk_preserved(changes: list[dict[str, Any]]) -> dict[str, str]:
 
 
 def _rule_streaming_timeout_invariant(variables: dict[str, Any]) -> dict[str, str]:
-    title = "`sse_keepalive_seconds` x 4 <= `alb_idle_timeout_seconds` < 300"
+    title = f"`sse_keepalive_seconds` x {SSE_KEEPALIVE_MULTIPLIER} <= {STREAM_IDLE_TIMEOUT_SECONDS} s of tolerated silence"
     keepalive = as_number(variables.get("sse_keepalive_seconds"))
-    idle = as_number(variables.get("alb_idle_timeout_seconds"))
-    if keepalive is None or idle is None:
-        return rule("3", title, "skipped", "at least one of the two variables is absent from this stack")
-
-    problems: list[str] = []
-    if keepalive * SSE_KEEPALIVE_MULTIPLIER > idle:
-        problems.append(f"keep-alive too sparse ({keepalive:g} x {SSE_KEEPALIVE_MULTIPLIER} > {idle:g}): the stream drops")
-    if idle >= ALB_IDLE_TIMEOUT_CEILING_SECONDS:
-        problems.append(f"idle ALB {idle:g} >= {ALB_IDLE_TIMEOUT_CEILING_SECONDS}: the cut moves to API Gateway, outside our observability")
-
-    if problems:
-        return rule("3", title, "fail", "; ".join(problems))
-    return rule("3", title, "pass", f"keep-alive {keepalive:g} s, idle ALB {idle:g} s")
+    if keepalive is None:
+        return rule("3", title, "skipped", "variable not declared in this stack")
+    if keepalive * SSE_KEEPALIVE_MULTIPLIER > STREAM_IDLE_TIMEOUT_SECONDS:
+        return rule("3", title, "fail", f"keep-alive of {keepalive:g} s too sparse: CloudFront drops a quiet stream")
+    return rule("3", title, "pass", f"keep-alive {keepalive:g} s")
 
 
 def _rule_single_path_mechanism(changes: list[dict[str, Any]]) -> dict[str, str]:
