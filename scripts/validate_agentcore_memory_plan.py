@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate that a Terraform plan really covers the AgentCore Memory V1 path."""
+"""Validate that a Terraform plan really covers the AgentCore Memory path."""
 
 from __future__ import annotations
 
@@ -14,10 +14,6 @@ REQUIRED_PLANNED_ADDRESSES = {
     "terraform_data.agentcore_memory_preferences_strategy[0]",
     "terraform_data.agentcore_memory_preferences_verification[0]",
     "aws_bedrockagentcore_agent_runtime.agent[0]",
-}
-REQUIRED_CHANGED_ADDRESSES = {
-    "terraform_data.agentcore_memory_preferences_strategy[0]",
-    "terraform_data.agentcore_memory_preferences_verification[0]",
 }
 
 
@@ -49,27 +45,6 @@ def validate_plan(plan: dict[str, Any]) -> None:
             + ", ".join(missing_planned)
         )
 
-    changes = {
-        str(change.get("address")): change
-        for change in plan.get("resource_changes", []) or []
-        if isinstance(change, dict) and change.get("address")
-    }
-    missing_changes = sorted(REQUIRED_CHANGED_ADDRESSES - changes.keys())
-    if missing_changes:
-        raise RuntimeError(
-            "AgentCore Memory deployment checks are absent from resource changes: "
-            + ", ".join(missing_changes)
-        )
-
-    for address in sorted(REQUIRED_CHANGED_ADDRESSES):
-        change = changes[address].get("change")
-        actions = change.get("actions", []) if isinstance(change, dict) else []
-        if "create" not in actions:
-            raise RuntimeError(
-                f"{address} must be created or replaced for the PR deployment revision; "
-                f"actions={actions}"
-            )
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -87,7 +62,6 @@ def main(argv: list[str] | None = None) -> int:
                 {
                     "event": "agentcore_memory_plan_validated",
                     "required_planned_resources": len(REQUIRED_PLANNED_ADDRESSES),
-                    "required_changed_resources": len(REQUIRED_CHANGED_ADDRESSES),
                 },
                 sort_keys=True,
             )

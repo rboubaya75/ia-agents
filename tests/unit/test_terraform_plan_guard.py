@@ -13,8 +13,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 GUARD_PATH = ROOT / "scripts" / "terraform_plan_guard.py"
 TERRAFORM_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "test-terraform-stack.yml"
-DEPLOY_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "test-application-deploy.yml"
-QUALITY_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "test-application-quality.yml"
+DEPLOY_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "v2-platform-deploy.yml"
 
 SPEC = importlib.util.spec_from_file_location("terraform_plan_guard", GUARD_PATH)
 if SPEC is None or SPEC.loader is None:
@@ -287,36 +286,26 @@ class TerraformPlanGuardTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("planSha256", stderr)
 
-    def test_terraform_workflow_publishes_and_reuses_immutable_plan(self) -> None:
-        workflow = TERRAFORM_WORKFLOW_PATH.read_text(encoding="utf-8")
-
-        self.assertIn("terraform show -no-color tfplan > tfplan.txt", workflow)
-        self.assertIn("terraform show -json tfplan > tfplan.json", workflow)
-        self.assertIn("scripts/terraform_plan_guard.py analyze", workflow)
-        self.assertIn("scripts/terraform_plan_guard.py record", workflow)
-        self.assertIn("scripts/terraform_plan_guard.py verify", workflow)
-        self.assertIn("tfplan-${{ github.sha }}-${{ github.run_id }}", workflow)
-        self.assertIn("retention-days: 14", workflow)
-        self.assertIn("environment:\n      name: test", workflow)
-        self.assertIn("terraform apply -auto-approve -lock-timeout=120s tfplan", workflow)
-
-    def test_application_deploy_separates_plan_and_apply(self) -> None:
+    def test_deploy_applies_only_the_reviewed_plan(self) -> None:
         workflow = DEPLOY_WORKFLOW_PATH.read_text(encoding="utf-8")
 
-        self.assertIn("application-plan:", workflow)
-        self.assertIn("application-apply-and-publish:", workflow)
-        self.assertIn("needs: application-plan", workflow)
-        self.assertIn("agentcore-tfplan-${{ github.sha }}-${{ github.run_id }}", workflow)
-        self.assertIn("scripts/terraform_plan_guard.py analyze", workflow)
-        self.assertIn("scripts/terraform_plan_guard.py verify", workflow)
-        self.assertNotIn(
-            "terraform plan \\\n            -lock-timeout=60s \\\n            -var=\"enable_agentcore_control_plane=true\" \\\n            -var=\"agentcore_image_tag=${{ steps.tfout.outputs.resolved_image_tag }}\" \\\n            -var=\"agent_runtime_endpoint_name=${{ inputs.endpoint_name }}\" \\\n            -out=tfplan-agentcore-control-plane\n\n          terraform apply",
-            workflow,
-        )
+        for phase in ("registry", "platform"):
+            with self.subTest(phase=phase):
+                self.assertIn(f"name: tfplan-v2-{phase}-${{{{ github.sha }}}}-${{{{ github.run_id }}}}", workflow)
+                self.assertIn(f"terraform apply -auto-approve -lock-timeout=120s tfplan-v2-{phase}\n", workflow)
+        self.assertEqual(workflow.count("scripts/terraform_plan_guard.py analyze"), 2)
+        self.assertEqual(workflow.count("scripts/terraform_plan_guard.py verify"), 2)
+        self.assertEqual(workflow.count("--policy enforce-critical"), 2)
+        self.assertEqual(workflow.count("environment:\n      name: test"), 3)
 
-    def test_quality_workflow_compiles_plan_guard(self) -> None:
-        workflow = QUALITY_WORKFLOW_PATH.read_text(encoding="utf-8")
-        self.assertIn("compileall -q deploy-agentcore lambda tests scripts", workflow)
+    def test_destroy_is_confirmed_and_applies_only_the_reviewed_plan(self) -> None:
+        workflow = TERRAFORM_WORKFLOW_PATH.read_text(encoding="utf-8")
+
+        self.assertIn("inputs.confirm_destroy == true", workflow)
+        self.assertIn("scripts/terraform_plan_guard.py verify", workflow)
+        self.assertIn("terraform apply -auto-approve -lock-timeout=120s tfdestroyplan", workflow)
+        self.assertIn("environment:\n      name: test", workflow)
+        self.assertNotIn("terraform plan -detailed-exitcode", workflow)
 
 
 if __name__ == "__main__":

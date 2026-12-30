@@ -1,12 +1,6 @@
 # Terraform modules
 
-Ce dossier contiendra les modules Terraform industrialises de la landing zone applicative WildRydes Secure AgentCore V1.
-
-Les specifications detaillees, les sous-modules et les criteres d acceptation sont documentes dans :
-
-```text
-docs/specifications/module-specifications-fr.md
-```
+Modules Terraform de WildRydes Secure AgentCore V2.
 
 ## Regles de module
 
@@ -23,28 +17,19 @@ README.md
 
 Ajouter `iam.tf`, `logging.tf`, `alarms.tf` ou `policies.tf` lorsque le module le justifie.
 
-## Modules cibles V1
+## Modules
 
-| Module | Domaine |
+| Module | Rôle |
 |---|---|
-| `cognito_web_auth` | Identity |
-| `frontend_static_site` | Frontend hosting |
-| `api_gateway_agent_ingress` | External ingress |
-| `lambda_agent_facade` | Agent invocation facade |
-| `ecr_agent` | Agent container repository |
-| `agentcore_runtime` | AgentCore Runtime |
-| `agentcore_memory` | AgentCore Memory |
-| `agentcore_gateway` | AgentCore Gateway MCP |
-| `lambda_trip_tools` | Business tools |
-| `dynamodb_trips` | Data persistence |
-| `secrets_manager_app` | Secrets |
-| `iam_facade_role` | IAM facade |
-| `iam_runtime_role` | IAM runtime |
-| `iam_gateway_role` | IAM gateway |
-| `iam_trip_tools_role` | IAM tools |
-| `observability` | Logs metrics dashboards |
-| `budgets` | Cost control |
-| `agent_rag_knowledge_base` | Future RAG disabled by default |
+| `fastapi_lambda` | Service FastAPI sur Lambda et registre d'annulation |
+| `api_gateway_v2_ingress` | API Gateway en réponse diffusée |
+| `frontend_static_site` | Front, S3 et CloudFront |
+| `cognito_web_auth` | Comptes utilisateurs |
+| `trip_tools_lambda` | Outils de voyage appelés par l'agent |
+| `dynamodb_trips` | Données de voyage |
+| `ecr_container_repository` | Dépôts d'images |
+
+L'agent (Runtime, Memory, Gateway) est décrit dans `infra/environments/test/agentcore_native.tf`.
 
 ## Definition of Done
 

@@ -6,6 +6,7 @@
 - **Remplace :** `V2-ADR-007` (ECS/Fargate, VPC, ALB, NAT)
 - **Amende :** `V2-ADR-001` (segment API Gateway → FastAPI), `V2-ADR-009` (unité de déploiement),
   `V2-ADR-011` (intégration privée, registre d'annulation)
+- **Amendé par :** `V2-ADR-022` (l'agent et le service se déploient ensemble)
 - **Dépendances :** `V2-ADR-016`, `V2-ADR-020`
 
 ## Contexte
@@ -42,10 +43,9 @@ Navigateur -> CloudFront -> API Gateway REST (Cognito, STREAM)
 3. **Les durées se déduisent l'une de l'autre** : réponse de l'agent 120 s, fonction 150 s,
    passerelle 160 s. Une seule variable les règle, `fastapi_agent_deadline_seconds`.
 4. **L'annulation passe par DynamoDB** (section suivante).
-5. **L'ARN du Runtime est repris du même stack Terraform**, sans saisie. Tant que le Runtime
-   n'existe pas, le service répond de façon factice et le déploiement l'annonce.
-6. **La politique du Runtime autorise deux rôles**, la façade V1 et le service V2, et refuse tous
-   les autres. Sans cet ajout, le Runtime rejetait le service V2 quels que soient ses droits IAM.
+5. **L'ARN du Runtime est repris du même stack Terraform**, sans saisie.
+6. **La politique du Runtime n'autorise que le service FastAPI** et refuse tout autre rôle
+   (`V2-ADR-022`).
 
 L'identité ne change pas : l'authorizer Cognito filtre au bord, puis FastAPI revérifie la signature
 du jeton (`V2-ADR-020`).

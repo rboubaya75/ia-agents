@@ -3,9 +3,8 @@ data "aws_caller_identity" "current" {}
 module "frontend_static_site" {
   source = "../../modules/frontend_static_site"
 
-  # §7, §7.4 — l'origine API n'existe qu'avec l'ingress V2. Le chemin V1 laisse la
-  # valeur nulle et conserve la distribution qu'il avait.
-  api_origin = var.enable_v2_api ? {
+  # §7, §7.4 — l'origine API n'existe qu'une fois la plateforme deployee.
+  api_origin = var.enable_platform ? {
     domain_name        = module.api_gateway_v2_ingress[0].api_host_name
     origin_path        = module.api_gateway_v2_ingress[0].origin_path
     verify_header_name = "x-origin-verify"
@@ -25,7 +24,7 @@ module "frontend_static_site" {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https:",
     "font-src 'self' data:",
-    "connect-src 'self' https://cognito-idp.${var.region}.amazonaws.com https://*.execute-api.${var.region}.amazonaws.com",
+    "connect-src 'self' https://cognito-idp.${var.region}.amazonaws.com",
     "manifest-src 'self'",
     "upgrade-insecure-requests"
   ])

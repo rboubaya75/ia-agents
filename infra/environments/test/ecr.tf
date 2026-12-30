@@ -1,5 +1,5 @@
 # V2-LLD-001 §4.1 — dépôt ECR du service fastapi.
-# Provisionné indépendamment du service : enable_v2_api peut rester faux
+# Provisionné indépendamment du service : enable_platform peut rester faux
 # pendant que l'image est construite et poussée dans le registre.
 
 module "fastapi_container_repository" {

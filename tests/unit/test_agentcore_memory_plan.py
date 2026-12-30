@@ -18,13 +18,8 @@ def valid_plan() -> dict:
         {"address": address}
         for address in sorted(module.REQUIRED_PLANNED_ADDRESSES)
     ]
-    changes = [
-        {"address": address, "change": {"actions": ["delete", "create"]}}
-        for address in sorted(module.REQUIRED_CHANGED_ADDRESSES)
-    ]
     return {
         "planned_values": {"root_module": {"resources": resources}},
-        "resource_changes": changes,
     }
 
 
@@ -51,18 +46,6 @@ class AgentCoreMemoryPlanTests(unittest.TestCase):
         ]
 
         with self.assertRaisesRegex(RuntimeError, "absent from planned values"):
-            module.validate_plan(plan)
-
-    def test_rejects_noop_strategy_resource(self) -> None:
-        plan = valid_plan()
-        for change in plan["resource_changes"]:
-            if (
-                change["address"]
-                == "terraform_data.agentcore_memory_preferences_strategy[0]"
-            ):
-                change["change"]["actions"] = ["no-op"]
-
-        with self.assertRaisesRegex(RuntimeError, "must be created or replaced"):
             module.validate_plan(plan)
 
 

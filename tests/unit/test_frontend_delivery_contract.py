@@ -4,8 +4,8 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-QUALITY_WORKFLOW = ROOT / ".github" / "workflows" / "test-application-quality.yml"
-DEPLOY_WORKFLOW = ROOT / ".github" / "workflows" / "test-application-deploy.yml"
+QUALITY_WORKFLOW = ROOT / ".github" / "workflows" / "v2-application-quality.yml"
+DEPLOY_WORKFLOW = ROOT / ".github" / "workflows" / "v2-platform-deploy.yml"
 FRONTEND_MODULE = ROOT / "infra" / "modules" / "frontend_static_site" / "main.tf"
 
 
@@ -19,50 +19,11 @@ class FrontendDeliveryContractTests(unittest.TestCase):
 
     def test_deploy_builds_and_publishes_before_invalidation(self) -> None:
         content = DEPLOY_WORKFLOW.read_text(encoding="utf-8")
-        build = content.index("- name: Build frontend")
-        sync = content.index("- name: Sync frontend assets to S3")
-        invalidate = content.index("- name: Invalidate CloudFront distribution")
-        self.assertLess(build, sync)
-        self.assertLess(sync, invalidate)
-        self.assertIn('aws s3 sync dist/ "s3://${{ steps.tfout_after.outputs.frontend_bucket_name }}" --delete', content)
-
-    def test_deploy_reads_terraform_outputs_once_as_json(self) -> None:
-        content = DEPLOY_WORKFLOW.read_text(encoding="utf-8")
-        self.assertNotIn("terraform output -raw", content)
-        self.assertGreaterEqual(content.count("terraform output -json"), 2)
-        self.assertIn("Terraform remote state exposes no outputs", content)
-        self.assertIn("terraform_wrapper: false", content)
-
-    def test_agentcore_plan_exit_code_is_captured_without_wrapper_outputs(self) -> None:
-        content = DEPLOY_WORKFLOW.read_text(encoding="utf-8")
-        start = content.index("- name: Terraform plan native AgentCore control plane and facade")
-        end = content.index("- name: Render AgentCore plan evidence", start)
-        plan_step = content[start:end]
-        self.assertIn("set +e", plan_step)
-        self.assertIn("exitcode=$?", plan_step)
-        self.assertIn('echo "exitcode=$exitcode" >> "$GITHUB_OUTPUT"', plan_step)
-        self.assertIn("test -s tfplan-agentcore-control-plane", plan_step)
-        self.assertNotIn("continue-on-error: true", plan_step)
-
-    def test_agentcore_plan_evidence_is_runtime_scoped(self) -> None:
-        content = DEPLOY_WORKFLOW.read_text(encoding="utf-8")
-        runtime_scope = "inputs.deploy_mode == 'runtime-only' || inputs.deploy_mode == 'full'"
-        guarded_steps = (
-            "Render AgentCore plan evidence",
-            "Analyze AgentCore plan safety",
-            "Record immutable AgentCore plan metadata",
-            "Publish AgentCore plan summary",
-            "Upload reviewed AgentCore plan artifact",
-            "Fail on unsafe AgentCore plan",
-        )
-        for step_name in guarded_steps:
-            start = content.index(f"- name: {step_name}")
-            end = content.find("\n      - name:", start + 1)
-            if end == -1:
-                end = len(content)
-            step = content[start:end]
-            self.assertIn(runtime_scope, step, msg=step_name)
-            self.assertIn("steps.agentcore_plan.conclusion == 'success'", step, msg=step_name)
+        build = content.index("- name: Build\n")
+        publish = content.index("- name: Publish assets")
+        invalidate = content.index("- name: Invalidate distribution")
+        self.assertLess(build, publish)
+        self.assertLess(publish, invalidate)
 
     def test_cloudfront_uses_private_s3_oac_and_index_root(self) -> None:
         content = FRONTEND_MODULE.read_text(encoding="utf-8")

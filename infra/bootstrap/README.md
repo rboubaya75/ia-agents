@@ -7,7 +7,7 @@ Il crée le bucket d'état Terraform, le fournisseur OIDC de GitHub et deux rôl
 
 | Rôle | Utilisé par | Droits |
 |---|---|---|
-| `ia-agents-ci-plan` | jobs sans environnement, branches V1 et V2 | lecture, publication des images du projet |
+| `ia-agents-ci-plan` | jobs sans environnement | lecture, publication des images du projet |
 | `ia-agents-ci-apply` | jobs de l'environnement GitHub `test` | `PowerUserAccess`, IAM limité à `wildrydes-test-*` |
 
 ## 1. Appliquer
@@ -35,8 +35,8 @@ valeur de l'environnement l'emporte sur celle du dépôt.
 
 Sur l'environnement `test`, activer aussi :
 
-- **Deployment branches** : seulement `migration/secure-agentcore-v1` et `migration/secure-agentcore-v2`.
-  Sans cette règle, n'importe quelle branche du dépôt peut prendre le rôle d'apply.
+- **Deployment branches** : seulement `migration/secure-agentcore-v2`. La V1 est une archive : la
+  déployer supprimerait des ressources de la V2. Sans cette règle, n'importe quelle branche du dépôt peut prendre le rôle d'apply.
 - **Required reviewers** : une approbation avant chaque apply.
 
 ## 3. Conserver l'état du socle
@@ -53,8 +53,5 @@ aws s3 cp terraform.tfstate s3://ia-agents-tfstate-8d40a4df/ia-agents/bootstrap/
 - **Le rôle d'apply reste puissant.** Il peut écrire la politique d'un rôle `wildrydes-test-*` puis le
   confier à une Lambda, donc élargir ses propres droits. Seule une *permissions boundary* sur les
   rôles applicatifs fermerait ce chemin. À faire avant la production.
-- **Les pull requests ne peuvent pas prendre de rôle.** Le plan Terraform des PR vers la V1 échouera
-  à l'authentification. C'est voulu : le dépôt est public.
-- **`test-v1-security-negative.yml`** lit un secret de test. Le rôle de plan n'en a pas le droit ; il
-  faudra l'autoriser sur ce seul secret quand ce test sera rejoué.
+- **Les pull requests ne peuvent pas prendre de rôle.** C'est voulu : le dépôt est public.
 - **Aucun verrou d'état.** `use_lockfile` exige Terraform 1.10, or les workflows sont figés en 1.9.0.

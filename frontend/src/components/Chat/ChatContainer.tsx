@@ -2,8 +2,7 @@
  * Orchestrateur de l'interface conversationnelle.
  *
  * Le chemin V2 est le flux SSE de `V2-LLD-010 §5` : `POST /api/v1/conversations/{id}/messages`
- * lu par `fetch` + `ReadableStream`. Le service V1 (`chatService`, requête/réponse sur
- * `/agent/invoke`) reste dans l'arbre mais n'est plus appelé d'ici.
+ * lu par `fetch` + `ReadableStream`.
  *
  * La carte `fingerprint → operationId` de la V1 disparaît : son intention — ne jamais
  * réémettre une mutation dont l'issue est inconnue — est conservée, mais l'`operationId`

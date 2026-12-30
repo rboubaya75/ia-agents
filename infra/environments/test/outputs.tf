@@ -50,38 +50,6 @@ output "agentcore_ecr_repository_arn" {
   value = module.agentcore_container_repository.repository_arn
 }
 
-output "service_url" {
-  value = module.api_gateway_agent_ingress.api_endpoint
-}
-
-output "agent_invoke_url" {
-  value = module.api_gateway_agent_ingress.agent_invoke_url
-}
-
-output "api_gateway_api_id" {
-  value = module.api_gateway_agent_ingress.api_id
-}
-
-output "api_gateway_stage_name" {
-  value = module.api_gateway_agent_ingress.stage_name
-}
-
-output "api_gateway_access_log_group_name" {
-  value = module.api_gateway_agent_ingress.access_log_group_name
-}
-
-output "agent_api_facade_function_name" {
-  value = module.agent_api_facade.function_name
-}
-
-output "agent_api_facade_role_arn" {
-  value = module.agent_api_facade.role_arn
-}
-
-output "agent_api_facade_log_group_name" {
-  value = module.agent_api_facade.log_group_name
-}
-
 output "trip_tools_lambda_function_name" {
   value = module.trip_tools_lambda.function_name
 }
@@ -123,11 +91,6 @@ output "agent_runtime_invoke_url" {
   value       = try("https://bedrock-agentcore.${var.region}.amazonaws.com/runtimes/${urlencode(aws_bedrockagentcore_agent_runtime.agent[0].agent_runtime_arn)}/invocations?qualifier=${urlencode(var.agent_runtime_endpoint_name)}", "")
 }
 
-output "agentcore_gateway_url" {
-  description = "Deprecated user-ingress Gateway output. AgentCore Gateway is tools-only in V1."
-  value       = ""
-}
-
 output "agentcore_gateway_mcp_url" {
   value = try(aws_bedrockagentcore_gateway.tools_mcp[0].gateway_url, "")
 }
@@ -152,28 +115,6 @@ output "agentcore_gateway_auth_mode" {
   value = "aws_iam"
 }
 
-output "app_secret_name" {
-  value = ""
-}
-
-output "secure_facade_ready" {
-  value = (
-    var.enable_agentcore_control_plane &&
-    module.api_gateway_agent_ingress.security_facade_enabled &&
-    module.api_gateway_agent_ingress.agent_invoke_url != "" &&
-    module.agent_api_facade.function_name != "" &&
-    try(aws_bedrockagentcore_agent_runtime.agent[0].agent_runtime_arn, "") != "" &&
-    try(aws_bedrockagentcore_memory.agent[0].id, "") != "" &&
-    try(aws_bedrockagentcore_gateway.tools_mcp[0].gateway_url, "") != "" &&
-    try(aws_bedrockagentcore_gateway_target.trip_tools[0].target_id, "") != ""
-  )
-}
-
-output "gateway_first_ready" {
-  description = "Deprecated compatibility alias. Use secure_facade_ready."
-  value       = false
-}
-
 # ---------------------------------------------------------------------------
 # V2-LLD-001 §4.1 — dépôt ECR du service fastapi (lot 3).
 # ---------------------------------------------------------------------------
@@ -195,7 +136,7 @@ output "fastapi_ecr_repository_arn" {
 
 # ---------------------------------------------------------------------------
 # Chemin V2 — V2-ADR-021.
-# Toutes les sorties valent null tant que enable_v2_api est faux.
+# Toutes les sorties valent null tant que enable_platform est faux.
 # ---------------------------------------------------------------------------
 
 output "v2_api_function_name" {
@@ -223,14 +164,9 @@ output "v2_api_access_log_group_name" {
   value       = try(module.api_gateway_v2_ingress[0].access_log_group_name, null)
 }
 
-output "v2_api_agent_mode" {
-  description = "`runtime` lorsque le service appelle AgentCore Runtime, `stub` lorsqu'il repond de facon factice."
-  value       = var.enable_v2_api ? (local.v2_runtime_enabled ? "runtime" : "stub") : null
-}
-
 # Le front V2 est servi et appele depuis cette meme origine : c'est la valeur a placer
 # dans VITE_API_BASE_URL, et elle rend tout preflight CORS sans objet.
 output "v2_api_public_base_url" {
   description = "Origine publique du chemin V2, CloudFront."
-  value       = var.enable_v2_api ? "https://${module.frontend_static_site.cloudfront_domain_name}" : null
+  value       = var.enable_platform ? "https://${module.frontend_static_site.cloudfront_domain_name}" : null
 }

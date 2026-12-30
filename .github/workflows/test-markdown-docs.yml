@@ -3,7 +3,6 @@ name: Test Markdown Documentation
 on:
   push:
     branches:
-      - "migration/secure-agentcore-v1"
       - "migration/secure-agentcore-v2"
     paths:
       - "README.md"
@@ -13,7 +12,6 @@ on:
       - ".github/workflows/test-markdown-docs.yml"
   pull_request:
     branches:
-      - "migration/secure-agentcore-v1"
       - "migration/secure-agentcore-v2"
     paths:
       - "README.md"
@@ -47,16 +45,7 @@ jobs:
       - name: Compile validator
         run: python -m py_compile scripts/validate_markdown_docs.py
 
-      - name: Validate V1 documentation
-        if: github.base_ref == 'migration/secure-agentcore-v1' || github.ref_name == 'migration/secure-agentcore-v1'
-        run: |
-          python scripts/validate_markdown_docs.py \
-            README.md \
-            docs/validation/V1-MEMORY-SECURITY-SUMMARY-FR.md \
-            docs/validation/V1-MEMORY-SECURITY-TESTS-FR.md
-
-      - name: Validate V2 documentation
-        if: github.base_ref == 'migration/secure-agentcore-v2' || github.ref_name == 'migration/secure-agentcore-v2'
+      - name: Validate documentation
         run: |
           python scripts/validate_markdown_docs.py \
             README.md \
@@ -95,4 +84,7 @@ jobs:
             architecture/adr/V2-ADR-018-tests-rag-seuils-qualite.md \
             architecture/adr/V2-ADR-019-rag-delivery-phasing.md \
             architecture/adr/V2-ADR-020-identite-transport-ancrage-confiance.md \
-            architecture/adr/V2-ADR-021-fastapi-sur-lambda.md
+            architecture/adr/V2-ADR-021-fastapi-sur-lambda.md \
+            architecture/adr/V2-ADR-022-deploiement-autonome-v2.md \
+            docs/README.md \
+            docs/runbooks/deployer-la-v2.md

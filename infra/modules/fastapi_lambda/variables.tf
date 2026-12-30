@@ -71,17 +71,9 @@ variable "jwks_refresh_min_interval_seconds" {
   description = "Intervalle minimal entre deux rafraichissements JWKS."
 }
 
-# Un booleen et non un test sur l'ARN : lors du premier deploiement, l'ARN du Runtime
-# n'est connu qu'apres l'apply, et Terraform refuse un `count` qui en dependrait.
-variable "runtime_enabled" {
-  type        = bool
-  description = "Vrai lorsque agentcore_runtime_arn designe un Runtime. Faux : reponses factices, sans appel au modele."
-}
-
 variable "agentcore_runtime_arn" {
   type        = string
   description = "ARN du Runtime AgentCore invoque par fastapi."
-  default     = ""
 }
 
 variable "agent_runtime_endpoint_name" {

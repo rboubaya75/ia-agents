@@ -10,29 +10,25 @@ from _industrial_helpers import (
     ROOT,
     extract_hcl_block,
     json_log_events,
-    load_facade,
     load_runtime,
     runtime_payload,
     serialized_log_messages,
 )
 
 runtime = load_runtime()
-facade = load_facade()
 
 RUNTIME_TF = (ROOT / "infra" / "environments" / "test" / "agentcore_native.tf").read_text(
     encoding="utf-8"
 )
-FACADE_TF = (
-    ROOT / "infra" / "modules" / "agent_api_facade" / "main.tf"
+FASTAPI_LAMBDA_TF = (
+    ROOT / "infra" / "modules" / "fastapi_lambda" / "main.tf"
 ).read_text(encoding="utf-8")
+ENVIRONMENT_DIR = ROOT / "infra" / "environments" / "test"
 TRIP_TOOLS_TF = (
     ROOT / "infra" / "modules" / "trip_tools_lambda" / "main.tf"
 ).read_text(encoding="utf-8")
-API_GATEWAY_TF = (
-    ROOT / "infra" / "modules" / "api_gateway_agent_ingress" / "main.tf"
-).read_text(encoding="utf-8")
-FRONTEND_CHAT = (
-    ROOT / "frontend" / "src" / "services" / "chatService.ts"
+ADAPTER_SOURCE = (
+    ROOT / "agents" / "adapter" / "agentcore_runtime_adapter.py"
 ).read_text(encoding="utf-8")
 RUNTIME_SOURCE = (
     ROOT / "deploy-agentcore" / "agents" / "phase_4_robust.py"
@@ -42,14 +38,6 @@ MEMORY_SOURCE = (
 ).read_text(encoding="utf-8")
 TRIP_SOURCE = (
     ROOT / "deploy-agentcore" / "lambda_function_phase2.py"
-).read_text(encoding="utf-8")
-FACADE_SOURCE = (
-    ROOT
-    / "infra"
-    / "modules"
-    / "agent_api_facade"
-    / "src"
-    / "lambda_function.py"
 ).read_text(encoding="utf-8")
 
 
@@ -68,25 +56,17 @@ def statement_slice(source: str, sid: str) -> str:
 
 
 class IamBoundaryIndustrialTests(unittest.TestCase):
-    def test_v1_iam_001_runtime_policy_allows_only_application_roles_and_denies_others(self) -> None:
-        # La liste est close : la facade V1 et le service V2 (V2-ADR-021), rien d'autre.
-        self.assertIn(
-            """  agent_runtime_invoker_role_arns = concat(
-    [module.agent_api_facade.role_arn],
-    module.fastapi_lambda[*].role_arn,
-  )""",
-            RUNTIME_TF,
-        )
+    def test_v1_iam_001_runtime_policy_allows_only_fastapi_and_denies_others(self) -> None:
         block = extract_hcl_block(
             RUNTIME_TF,
             'data "aws_iam_policy_document" "agent_runtime_invocation_boundary"',
         )
-        self.assertIn('sid     = "AllowOnlyApplicationRoles"', block)
-        self.assertIn('identifiers = local.agent_runtime_invoker_role_arns', block)
+        self.assertIn('sid     = "AllowOnlyFastapiServiceRole"', block)
+        self.assertIn('identifiers = [module.fastapi_lambda[0].role_arn]', block)
         self.assertIn('sid     = "DenyOtherRuntimeInvokers"', block)
         self.assertIn('test     = "ArnNotEquals"', block)
         self.assertIn('variable = "aws:PrincipalArn"', block)
-        self.assertIn('values   = local.agent_runtime_invoker_role_arns', block)
+        self.assertIn('values   = [module.fastapi_lambda[0].role_arn]', block)
         self.assertIn('sid     = "DenyUnverifiedRuntimeUserDelegation"', block)
         self.assertEqual(block.count('"bedrock-agentcore:InvokeAgentRuntime"'), 2)
         self.assertEqual(block.count('"bedrock-agentcore:InvokeAgentRuntimeForUser"'), 1)
@@ -104,20 +84,25 @@ class IamBoundaryIndustrialTests(unittest.TestCase):
         self.assertEqual(block.count('"bedrock-agentcore:InvokeGateway"'), 2)
         self.assertNotIn('resources = ["*"]', block)
 
-    def test_v1_iam_003_facade_can_only_invoke_configured_runtime(self) -> None:
+    def test_v1_iam_003_fastapi_can_only_invoke_configured_runtime(self) -> None:
         block = extract_hcl_block(
-            FACADE_TF,
+            FASTAPI_LAMBDA_TF,
             'data "aws_iam_policy_document" "runtime_invoke"',
         )
-        self.assertIn('sid     = "InvokeOnlyConfiguredAgentRuntime"', block)
-        self.assertIn('actions = ["bedrock-agentcore:InvokeAgentRuntime"]', block)
-        self.assertIn('var.agent_runtime_arn', block)
-        self.assertIn('sid     = "DenyUnverifiedRuntimeUserDelegation"', block)
+        self.assertIn('sid       = "InvokeOnlyConfiguredAgentRuntime"', block)
+        self.assertIn('actions   = ["bedrock-agentcore:InvokeAgentRuntime"]', block)
+        self.assertIn('sid       = "DenyUnverifiedRuntimeUserDelegation"', block)
         self.assertIn(
-            'actions = ["bedrock-agentcore:InvokeAgentRuntimeForUser"]', block
+            'actions   = ["bedrock-agentcore:InvokeAgentRuntimeForUser"]', block
+        )
+        self.assertEqual(
+            block.count(
+                'resources = [var.agentcore_runtime_arn, "${var.agentcore_runtime_arn}/*"]'
+            ),
+            2,
         )
         self.assertNotIn('resources = ["*"]', block)
-        self.assertNotIn('bedrock:*', block)
+        self.assertNotIn("bedrock:*", block)
 
     def test_v1_iam_004_trip_tools_use_exact_table_and_hmac_key(self) -> None:
         execution = extract_hcl_block(
@@ -237,12 +222,6 @@ class ObservabilityIndustrialTests(unittest.TestCase):
 
     def test_v1_obs_003_required_event_catalog_is_present_in_production_sources(self) -> None:
         expected_by_source = {
-            FACADE_SOURCE: {
-                "facade_invocation",
-                "facade_authorization_rejected",
-                "runtime_timeout",
-                "runtime_client_error",
-            },
             RUNTIME_SOURCE: {
                 "request_accepted",
                 "mcp_retry",
@@ -273,50 +252,53 @@ class ObservabilityIndustrialTests(unittest.TestCase):
 
 class PerformanceAndFrontendIndustrialTests(unittest.TestCase):
     def test_v1_perf_001_timeout_chain_is_strictly_nested(self) -> None:
-        frontend_ms = int(
-            re.search(r"const REQUEST_TIMEOUT = (\d+);", FRONTEND_CHAT).group(1)
+        # Navigateur > passerelle > fonction > agent > outil MCP > Lambda de l'outil : une
+        # couche externe plus courte couperait la reponse avant son evenement terminal.
+        variables = (ENVIRONMENT_DIR / "variables.tf").read_text(encoding="utf-8")
+        wiring = (ENVIRONMENT_DIR / "v2_api.tf").read_text(encoding="utf-8")
+        agent_deadline = int(
+            re.search(
+                r"default\s+=\s+(\d+)",
+                extract_hcl_block(variables, 'variable "fastapi_agent_deadline_seconds"'),
+            ).group(1)
         )
-        api_gateway_ms = int(
-            re.search(r"timeout_milliseconds\s+=\s+(\d+)", API_GATEWAY_TF).group(1)
+        function_margin = int(
+            re.search(r"var\.agent_deadline_seconds \+ (\d+)", FASTAPI_LAMBDA_TF).group(1)
         )
-        facade_ms = facade.REQUEST_TIMEOUT_SECONDS * 1000
-        facade_transport_ms = (
-            facade.RUNTIME_CONNECT_TIMEOUT_SECONDS + facade.RUNTIME_READ_TIMEOUT_SECONDS
-        ) * 1000
-        runtime_deadline_ms = (
-            facade.RUNTIME_READ_TIMEOUT_SECONDS * 1000
-            - facade.RUNTIME_DEADLINE_SAFETY_MS
+        gateway_margin = int(
+            re.search(r"timeout_seconds \+ (\d+)\) \* 1000", wiring).group(1)
         )
-        mcp_read_ms = int(runtime.MCP_READ_TIMEOUT_SECONDS * 1000)
-        trip_lambda_ms = int(
-            re.search(r"\n\s+timeout\s+=\s+(\d+)", TRIP_TOOLS_TF).group(1)
-        ) * 1000
+        runtime_max_deadline = (
+            int(
+                re.search(r"_V1_MAX_DEADLINE_MS = ([\d_]+)", ADAPTER_SOURCE)
+                .group(1)
+                .replace("_", "")
+            )
+            // 1000
+        )
+        trip_lambda = int(re.search(r"\n\s+timeout\s+=\s+(\d+)", TRIP_TOOLS_TF).group(1))
 
-        self.assertGreater(frontend_ms, api_gateway_ms)
-        self.assertGreater(api_gateway_ms, facade_ms)
-        self.assertGreater(facade_ms, facade_transport_ms)
-        self.assertGreater(facade_transport_ms, runtime_deadline_ms)
-        self.assertGreater(runtime_deadline_ms, mcp_read_ms)
-        self.assertGreater(mcp_read_ms, trip_lambda_ms)
+        self.assertGreater(gateway_margin, 0)
+        self.assertGreater(function_margin, 0)
+        self.assertLessEqual(agent_deadline + function_margin + gateway_margin, 900)
+        self.assertLessEqual(agent_deadline, runtime_max_deadline)
+        self.assertGreater(agent_deadline, runtime.MCP_READ_TIMEOUT_SECONDS)
+        self.assertGreater(runtime.MCP_READ_TIMEOUT_SECONDS, trip_lambda)
         self.assertLessEqual(runtime.MCP_CONNECT_TIMEOUT_SECONDS, 2)
         self.assertLessEqual(runtime.MCP_POOL_TIMEOUT_SECONDS, 2)
 
-    def test_v1_fe_001_authentication_retry_is_unique_and_keeps_operation_id(self) -> None:
-        call = "invokeAgent(prompt, sessionId, operationId, accessToken, controller.signal)"
-        self.assertEqual(FRONTEND_CHAT.count("if (response.status === 401)"), 1)
-        self.assertEqual(FRONTEND_CHAT.count(call), 2)
-        self.assertIn("existingOperationId ?? uuidv4()", FRONTEND_CHAT)
-        self.assertIn("isAmbiguousStatus(response.status)", FRONTEND_CHAT)
-        self.assertIn("status === 408", FRONTEND_CHAT)
-        self.assertIn("status === 425", FRONTEND_CHAT)
-        self.assertIn("status === 429", FRONTEND_CHAT)
-        self.assertIn("status >= 500", FRONTEND_CHAT)
-
-    def test_v1_fe_002_browser_bundle_contract_never_references_runtime_endpoint(self) -> None:
-        self.assertIn("VITE_AGENT_INVOKE_URL", FRONTEND_CHAT)
-        self.assertNotIn("VITE_AGENT_RUNTIME", FRONTEND_CHAT)
-        self.assertNotIn("agent_runtime_invoke_url", FRONTEND_CHAT)
-        self.assertNotIn("bedrock-agentcore", FRONTEND_CHAT)
+    def test_v1_fe_002_browser_sources_never_reference_the_runtime(self) -> None:
+        sources = [
+            path
+            for path in (ROOT / "frontend" / "src").rglob("*.ts*")
+            if ".test." not in path.name
+        ]
+        self.assertTrue(sources)
+        for path in sources:
+            with self.subTest(path=path.name):
+                source = path.read_text(encoding="utf-8")
+                self.assertNotIn("bedrock-agentcore", source)
+                self.assertNotIn("VITE_AGENT", source)
 
 
 if __name__ == "__main__":
