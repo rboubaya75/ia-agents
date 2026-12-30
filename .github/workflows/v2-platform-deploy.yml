@@ -1,28 +1,18 @@
 name: V2 Platform Deploy
 
-# Deploiement du chemin V2 : service FastAPI sur Lambda (V2-ADR-021).
+# Deploiement complet de la V2 (V2-ADR-021, V2-ADR-022) : agent, service FastAPI et front.
+# C'est le seul workflow qui cree ou modifie des ressources ; test-terraform-stack.yml les
+# detruit a la demande.
 #
-# Ce workflow existe separement de test-application-deploy.yml parce que les deux
-# deploient des architectures differentes sur le meme stack Terraform. Le chemin V1
-# publie une image AgentCore Runtime derriere une facade Lambda ; le chemin V2 publie
-# une image FastAPI, executee par Lambda en reponse diffusee.
+# L'ordre des phases est impose par Terraform : l'agent et la fonction designent chacun une
+# image qui doit deja exister dans ECR, et les depots doivent exister avant le push.
 #
-# L'ordre des phases est impose par v2_api.tf : la fonction designe l'image par digest,
-# resolu au moment du plan par un data source aws_ecr_image. Le plan echoue donc tant que
-# l'image n'est pas dans le registre, et le depot doit exister avant le push. D'ou trois
-# phases, dans cet ordre :
-#
-#   registry-only   terraform apply cible sur le depot       -> depot ECR
-#   image-only      docker build + push                      -> image
-#   platform-only   terraform apply avec enable_v2_api=true  -> Lambda, REST API, CloudFront
-#   full            les trois, puis le front, dans l'ordre
-#
-# Le stack infra/environments/test porte V1 et V2. Tout plan y couvre les deux : les
-# variables du plan de controle AgentCore V1 sont relues depuis l'etat et rejouees,
-# faute de quoi le plan V2 proposerait de detruire le Runtime V1.
-#
-# Le Runtime est cree par le deploiement V1. S'il existe, le service V2 l'utilise ; sinon
-# le service repond de facon factice, ce que le resume du plan annonce.
+#   registry-only   terraform apply cible sur les depots       -> 2 depots ECR
+#   image-only      docker build + push                        -> image FastAPI, image agent
+#   platform-only   terraform apply avec enable_platform=true  -> agent, Lambda, REST API,
+#                                                                 Cognito, CloudFront
+#   frontend-only   build + publication                        -> front
+#   full            tout, dans l'ordre
 
 on:
   workflow_dispatch:
@@ -62,7 +52,6 @@ env:
   AWS_REGION: eu-west-3
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
-  IMAGE_PLATFORM: linux/amd64
 
 jobs:
   deployment-request-gate:
@@ -71,6 +60,7 @@ jobs:
     if: github.ref == 'refs/heads/migration/secure-agentcore-v2'
     outputs:
       image_tag: ${{ steps.resolve.outputs.image_tag }}
+      agent_image_tag: ${{ steps.agent.outputs.image_tag }}
     steps:
       - name: Confirm deployment
         env:
@@ -108,6 +98,17 @@ jobs:
 
           echo "image_tag=${image_tag}" >> "$GITHUB_OUTPUT"
           echo "Tag retenu: ${image_tag}"
+
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+
+      # Derive du contenu et non du commit : tant que deploy-agentcore ne change pas,
+      # l'image existe deja et le Runtime n'est pas redeploye.
+      - name: Resolve agent image tag
+        id: agent
+        run: |
+          tree="$(git rev-parse HEAD:deploy-agentcore)"
+          echo "image_tag=agent-${tree::12}" >> "$GITHUB_OUTPUT"
 
   quality-gate:
     name: V2 Quality Gate
@@ -151,53 +152,20 @@ jobs:
       - name: Terraform fmt on shared modules
         run: terraform fmt -check -recursive infra/modules
 
-      # enable_v2_api reste faux : le data source aws_ecr_image n'est pas lu, et seul le
-      # depot ECR — declare sans count dans ecr.tf — apparait au plan.
+      # La portee est dite explicitement : sans -target, enable_platform=false demanderait la
+      # destruction de tout ce qui est deja deploye.
       - name: Terraform plan registry phase
         id: plan
         working-directory: ${{ env.STACK_PATH }}
         run: |
-          # shellcheck disable=SC2206
-          agentcore_args=()
-          state_list="$(terraform state list 2>/dev/null || true)"
-
-          if echo "$state_list" | grep -Eq '^aws_bedrockagentcore_'; then
-            if ! echo "$state_list" | grep -Fq 'aws_bedrockagentcore_agent_runtime.agent[0]'; then
-              echo "Des ressources AgentCore V1 existent dans l'etat sans la ressource Runtime."
-              echo "Le plan V2 pourrait detruire ou orpheliner le plan de controle V1."
-              exit 1
-            fi
-
-            runtime_state="$(terraform state show -no-color 'aws_bedrockagentcore_agent_runtime.agent[0]')"
-            image_uri="$(printf '%s\n' "$runtime_state" | awk -F' = ' '/container_uri/ {gsub(/"/, "", $2); print $2; exit}')"
-            image_tag="${image_uri##*:}"
-
-            if [ -z "$image_uri" ] || [ -z "$image_tag" ] || [ "$image_tag" = "$image_uri" ]; then
-              echo "Tag de l'image AgentCore V1 introuvable dans l'etat Terraform."
-              exit 1
-            fi
-
-            agentcore_args+=("-var=enable_agentcore_control_plane=true")
-            agentcore_args+=("-var=agentcore_image_tag=${image_tag}")
-            echo "Plan de controle V1 preserve avec le tag: ${image_tag}"
-          else
-            echo "Aucune ressource AgentCore dans l'etat ; defauts du stack utilises."
-          fi
-
-          # La phase registre ne provisionne qu'un depot ECR. Sans restriction de
-          # portee, elle planifie tout le stack avec enable_v2_api=false : tant
-          # que le socle n'avait jamais ete applique cela ne produisait rien, mais des
-          # qu'il existe le meme plan demande sa destruction complete — ce que le garde
-          # de plan a bloque, correctement. La portee est donc dite explicitement
-          # plutot que deduite d'un booleen qui ne decrit plus l'etat reel.
           set +e
           terraform plan \
             -detailed-exitcode \
             -lock-timeout=60s \
             -target=module.fastapi_container_repository \
-            -var="enable_v2_api=false" \
-            -out=tfplan-v2-registry \
-            "${agentcore_args[@]}"
+            -target=module.agentcore_container_repository \
+            -var="enable_platform=false" \
+            -out=tfplan-v2-registry
           exitcode=$?
           set -e
 
@@ -326,9 +294,9 @@ jobs:
           if-no-files-found: ignore
 
   image-build-push:
-    name: Build and Push FastAPI Image
+    name: Build and Push Image (${{ matrix.image }})
     needs: [deployment-request-gate, quality-gate, registry-apply]
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     if: |
       !cancelled() &&
       needs.quality-gate.result == 'success' &&
@@ -337,8 +305,25 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    outputs:
-      image_uri: ${{ steps.push.outputs.image_uri }}
+    # Chaque image est construite sur un runner de sa propre architecture : AgentCore
+    # Runtime exige arm64, le module fastapi_lambda declare x86_64.
+    strategy:
+      matrix:
+        include:
+          - image: fastapi
+            runner: ubuntu-latest
+            platform: linux/amd64
+            dockerfile: Dockerfile
+            context: "."
+            output_prefix: fastapi_ecr_repository
+            tag: ${{ needs.deployment-request-gate.outputs.image_tag }}
+          - image: agent
+            runner: ubuntu-24.04-arm
+            platform: linux/arm64
+            dockerfile: deploy-agentcore/Dockerfile
+            context: deploy-agentcore
+            output_prefix: agentcore_ecr_repository
+            tag: ${{ needs.deployment-request-gate.outputs.agent_image_tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
@@ -348,7 +333,7 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-          role-session-name: v2-image-build
+          role-session-name: v2-image-build-${{ matrix.image }}
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
@@ -359,6 +344,8 @@ jobs:
       - name: Read registry outputs
         id: registry
         working-directory: ${{ env.STACK_PATH }}
+        env:
+          OUTPUT_PREFIX: ${{ matrix.output_prefix }}
         run: |
           terraform init
           if ! terraform output -json > outputs.json 2>outputs.stderr; then
@@ -367,11 +354,11 @@ jobs:
             exit 1
           fi
 
-          repository_name="$(jq -r '.fastapi_ecr_repository_name.value // ""' outputs.json)"
-          repository_url="$(jq -r '.fastapi_ecr_repository_url.value // ""' outputs.json)"
+          repository_name="$(jq -r --arg key "${OUTPUT_PREFIX}_name" '.[$key].value // ""' outputs.json)"
+          repository_url="$(jq -r --arg key "${OUTPUT_PREFIX}_url" '.[$key].value // ""' outputs.json)"
 
           if [ -z "$repository_name" ] || [ -z "$repository_url" ]; then
-            echo "Le depot ECR fastapi n'existe pas encore."
+            echo "Le depot ECR de l'image ${{ matrix.image }} n'existe pas encore."
             echo "Executer d'abord ce workflow avec deploy_mode=registry-only."
             exit 1
           fi
@@ -389,7 +376,7 @@ jobs:
         id: existing
         env:
           REPOSITORY_NAME: ${{ steps.registry.outputs.repository_name }}
-          IMAGE_TAG: ${{ needs.deployment-request-gate.outputs.image_tag }}
+          IMAGE_TAG: ${{ matrix.tag }}
         run: |
           if aws ecr describe-images \
               --repository-name "$REPOSITORY_NAME" \
@@ -412,33 +399,29 @@ jobs:
       - name: Create Docker buildx builder
         if: steps.existing.outputs.present == 'false'
         run: |
-          docker buildx create --name fastapi-v2-builder --use || docker buildx use fastapi-v2-builder
+          docker buildx create --name v2-builder --use || docker buildx use v2-builder
           docker buildx inspect --bootstrap
 
-      # linux/amd64 : architecture declaree par le module fastapi_lambda. Le chemin V1
-      # construit en arm64 pour AgentCore Runtime. --provenance=false est indispensable :
-      # Lambda refuse le manifeste multiple que buildx publie sinon.
+      # --provenance=false est indispensable : Lambda refuse le manifeste multiple que
+      # buildx publie sinon.
       - name: Build and push image
-        id: push
+        if: steps.existing.outputs.present == 'false'
         env:
           REPOSITORY_URL: ${{ steps.registry.outputs.repository_url }}
-          IMAGE_TAG: ${{ needs.deployment-request-gate.outputs.image_tag }}
+          IMAGE_TAG: ${{ matrix.tag }}
         run: |
-          if [ "${{ steps.existing.outputs.present }}" = "false" ]; then
-            docker buildx build \
-              --platform "${IMAGE_PLATFORM}" \
-              --file Dockerfile \
-              --tag "${REPOSITORY_URL}:${IMAGE_TAG}" \
-              --provenance=false \
-              --push \
-              .
-          fi
-          echo "image_uri=${REPOSITORY_URL}:${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+          docker buildx build \
+            --platform "${{ matrix.platform }}" \
+            --file "${{ matrix.dockerfile }}" \
+            --tag "${REPOSITORY_URL}:${IMAGE_TAG}" \
+            --provenance=false \
+            --push \
+            "${{ matrix.context }}"
 
       - name: Report published digest
         env:
           REPOSITORY_NAME: ${{ steps.registry.outputs.repository_name }}
-          IMAGE_TAG: ${{ needs.deployment-request-gate.outputs.image_tag }}
+          IMAGE_TAG: ${{ matrix.tag }}
         run: |
           digest="$(aws ecr describe-images \
             --repository-name "$REPOSITORY_NAME" \
@@ -447,11 +430,11 @@ jobs:
             --query 'imageDetails[0].imageDigest' \
             --output text)"
           {
-            echo "### Image FastAPI V2"
+            echo "### Image ${{ matrix.image }}"
             echo ""
             echo "- Tag : \`${IMAGE_TAG}\`"
             echo "- Digest : \`${digest}\`"
-            echo "- Plateforme : \`${IMAGE_PLATFORM}\`"
+            echo "- Plateforme : \`${{ matrix.platform }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   platform-plan:
@@ -495,65 +478,46 @@ jobs:
       - name: Platform preflight
         env:
           IMAGE_TAG: ${{ needs.deployment-request-gate.outputs.image_tag }}
+          AGENT_IMAGE_TAG: ${{ needs.deployment-request-gate.outputs.agent_image_tag }}
         working-directory: ${{ env.STACK_PATH }}
         run: |
           terraform output -json > outputs.json
 
-          repository_name="$(jq -r '.fastapi_ecr_repository_name.value // ""' outputs.json)"
-          if [ -z "$repository_name" ]; then
-            echo "Le depot ECR fastapi est absent de l'etat. Executer deploy_mode=registry-only."
-            exit 1
-          fi
+          require_image() {
+            local repository
+            repository="$(jq -r --arg key "$1" '.[$key].value // ""' outputs.json)"
+            if [ -z "$repository" ]; then
+              echo "Sortie ${1} absente de l'etat. Executer deploy_mode=registry-only."
+              exit 1
+            fi
+            if ! aws ecr describe-images \
+                --repository-name "$repository" \
+                --image-ids "imageTag=${2}" \
+                --region "${AWS_REGION}" >/dev/null 2>&1; then
+              echo "Aucune image ${2} dans ${repository}."
+              echo "Executer d'abord ce workflow avec deploy_mode=image-only sur ce commit."
+              exit 1
+            fi
+          }
 
-          # v2_api.tf resout le tag en digest par un data source : sans image, le
-          # plan echoue sur une erreur de data source, loin de sa cause reelle.
-          if ! aws ecr describe-images \
-              --repository-name "$repository_name" \
-              --image-ids "imageTag=${IMAGE_TAG}" \
-              --region "${AWS_REGION}" >/dev/null 2>&1; then
-            echo "Aucune image ${IMAGE_TAG} dans ${repository_name}."
-            echo "Executer d'abord ce workflow avec deploy_mode=image-only sur ce commit."
-            exit 1
-          fi
+          require_image fastapi_ecr_repository_name "$IMAGE_TAG"
+          require_image agentcore_ecr_repository_name "$AGENT_IMAGE_TAG"
 
       - name: Terraform plan platform phase
         id: plan
         env:
           IMAGE_TAG: ${{ needs.deployment-request-gate.outputs.image_tag }}
+          AGENT_IMAGE_TAG: ${{ needs.deployment-request-gate.outputs.agent_image_tag }}
         working-directory: ${{ env.STACK_PATH }}
         run: |
-          agentcore_args=()
-          state_list="$(terraform state list 2>/dev/null || true)"
-
-          if echo "$state_list" | grep -Eq '^aws_bedrockagentcore_'; then
-            if ! echo "$state_list" | grep -Fq 'aws_bedrockagentcore_agent_runtime.agent[0]'; then
-              echo "Des ressources AgentCore V1 existent dans l'etat sans la ressource Runtime."
-              echo "Le plan V2 pourrait detruire ou orpheliner le plan de controle V1."
-              exit 1
-            fi
-
-            runtime_state="$(terraform state show -no-color 'aws_bedrockagentcore_agent_runtime.agent[0]')"
-            image_uri="$(printf '%s\n' "$runtime_state" | awk -F' = ' '/container_uri/ {gsub(/"/, "", $2); print $2; exit}')"
-            v1_tag="${image_uri##*:}"
-
-            if [ -z "$image_uri" ] || [ -z "$v1_tag" ] || [ "$v1_tag" = "$image_uri" ]; then
-              echo "Tag de l'image AgentCore V1 introuvable dans l'etat Terraform."
-              exit 1
-            fi
-
-            agentcore_args+=("-var=enable_agentcore_control_plane=true")
-            agentcore_args+=("-var=agentcore_image_tag=${v1_tag}")
-            echo "Plan de controle V1 preserve avec le tag: ${v1_tag}"
-          fi
-
           set +e
           terraform plan \
             -detailed-exitcode \
             -lock-timeout=60s \
-            -var="enable_v2_api=true" \
+            -var="enable_platform=true" \
             -var="fastapi_image_tag=${IMAGE_TAG}" \
-            -out=tfplan-v2-platform \
-            "${agentcore_args[@]}"
+            -var="agentcore_image_tag=${AGENT_IMAGE_TAG}" \
+            -out=tfplan-v2-platform
           exitcode=$?
           set -e
 
@@ -569,28 +533,8 @@ jobs:
         run: |
           terraform show -no-color tfplan-v2-platform > tfplan-v2-platform.txt
           terraform show -json tfplan-v2-platform > tfplan-v2-platform.json
-
-      # Un service deploye sans Runtime repond, mais de facon factice : le dire ici evite de
-      # prendre une reponse « [stub] » pour un chatbot en service.
-      - name: Report planned path
-        working-directory: ${{ env.STACK_PATH }}
-        run: |
-          agent_mode="$(jq -r '.planned_values.outputs.v2_api_agent_mode.value // ""' tfplan-v2-platform.json)"
-
-          {
-            echo "### Chemin V2 planifie"
-            echo ""
-            echo "CloudFront -> API Gateway -> Lambda (FastAPI) -> agent : \`${agent_mode}\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          if [ "$agent_mode" = "stub" ]; then
-            {
-              echo ""
-              echo "> **Reponses factices.** Aucun Runtime AgentCore n'est dans l'etat Terraform."
-              echo "> Deployer le chemin V1, puis relancer ce workflow : l'ARN sera repris seul."
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "::warning::Aucun Runtime AgentCore : le service V2 repondra de facon factice."
-          fi
+          python3 ../../../scripts/validate_agentcore_memory_plan.py \
+            --plan-json tfplan-v2-platform.json
 
       # Le garde porte les cinq regles du socle V2 (V2-LLD-001 §16.6) en plus du
       # controle des ressources critiques : ingestion jamais activee, CMK preservees,
@@ -707,10 +651,11 @@ jobs:
       - name: Verify the function answers
         env:
           IMAGE_TAG: ${{ needs.deployment-request-gate.outputs.image_tag }}
+          AGENT_IMAGE_TAG: ${{ needs.deployment-request-gate.outputs.agent_image_tag }}
         working-directory: ${{ env.STACK_PATH }}
         run: |
           function_name="$(terraform output -raw v2_api_function_name)"
-          agent_mode="$(terraform output -raw v2_api_agent_mode)"
+          runtime_arn="$(terraform output -raw agent_runtime_arn)"
 
           aws lambda wait function-active-v2 --function-name "$function_name"
           aws lambda wait function-updated-v2 --function-name "$function_name"
@@ -728,7 +673,8 @@ jobs:
             echo "| --- | --- |"
             echo "| Fonction | \`${function_name}\` |"
             echo "| Image | \`${IMAGE_TAG}\` |"
-            echo "| Agent | \`${agent_mode}\` |"
+            echo "| Image de l'agent | \`${AGENT_IMAGE_TAG}\` |"
+            echo "| Runtime | \`${runtime_arn}\` |"
             echo "| \`GET /ready\` | 200 |"
           } >> "$GITHUB_STEP_SUMMARY"
 

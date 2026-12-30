@@ -13,7 +13,6 @@ DynamoDB qui partage les demandes d'annulation. API Gateway appartient à
 - **L'image se désigne par digest.** Un tag est refusé.
 - **La durée de la fonction vaut `agent_deadline_seconds` + 30 s**, pour laisser passer
   l'événement final du flux.
-- **`runtime_enabled = false` donne des réponses factices**, sans appel au modèle.
 - **`role_arn` doit figurer dans la politique du Runtime**, qui refuse tout rôle absent de sa
   liste, même doté des droits IAM.
 - **La table ne contient aucun message** : propriétaire, état et expiration de l'opération.

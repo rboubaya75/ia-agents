@@ -33,22 +33,10 @@ variable "cognito_invited_users" {
   default     = {}
 }
 
-variable "agentcore_image_tag" {
-  type        = string
-  description = "AgentCore Runtime image tag to deploy from ECR."
-  default     = "test"
-}
-
 variable "agentcore_model_id" {
   type        = string
   description = "Bedrock model or inference profile identifier for the AgentCore runtime in eu-west-3."
   default     = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
-}
-
-variable "enable_agentcore_control_plane" {
-  type        = bool
-  description = "Create the native AgentCore Runtime, Memory, Gateways and Gateway HTTP target. Enable only after the runtime image exists in ECR."
-  default     = false
 }
 
 variable "agent_runtime_endpoint_name" {
@@ -68,37 +56,25 @@ variable "agentcore_memory_event_expiry_days" {
   }
 }
 
-variable "agent_runtime_ready" {
+# ---------------------------------------------------------------------------
+# Plateforme : agent et service FastAPI — V2-ADR-021, V2-ADR-022.
+# ---------------------------------------------------------------------------
+
+variable "enable_platform" {
   type        = bool
-  description = "Legacy fallback only. Do not use for the nominal Gateway-first path."
+  description = "Provisionne l'agent (Runtime, Memory, Gateway) et le service FastAPI qui l'appelle (V2-ADR-022). Faux par defaut : les deux images doivent d'abord exister dans ECR."
   default     = false
 }
 
-variable "agent_runtime_arn" {
+variable "agentcore_image_tag" {
   type        = string
-  description = "Legacy fallback only. Do not use for the nominal Gateway-first path."
-  default     = ""
-}
-
-variable "p0_agentcore_gateway_url" {
-  type        = string
-  description = "Deprecated legacy/P0 override. Do not use for the native Gateway-first path."
+  description = "Tag de l'image de l'agent. Le workflow le derive du contenu de deploy-agentcore : un agent inchange garde son image et n'est pas redeploye."
   default     = ""
 
   validation {
-    condition     = var.p0_agentcore_gateway_url == "" || can(regex("^https://", var.p0_agentcore_gateway_url))
-    error_message = "p0_agentcore_gateway_url must be empty or start with https://."
+    condition     = !var.enable_platform || (var.agentcore_image_tag != "" && var.agentcore_image_tag != "latest")
+    error_message = "agentcore_image_tag doit designer une image precise des lors que enable_platform vaut true ; latest est un tag mobile."
   }
-}
-
-# ---------------------------------------------------------------------------
-# Chemin V2 : FastAPI sur Lambda — V2-ADR-021.
-# ---------------------------------------------------------------------------
-
-variable "enable_v2_api" {
-  type        = bool
-  description = "Provisionne le chemin V2 : fonction Lambda FastAPI, registre d'annulation, REST API et comportement /api/* de CloudFront (V2-ADR-021). Faux par defaut : l'image FastAPI doit d'abord exister."
-  default     = false
 }
 
 variable "fastapi_image_tag" {
@@ -107,8 +83,8 @@ variable "fastapi_image_tag" {
   default     = ""
 
   validation {
-    condition     = !var.enable_v2_api || var.fastapi_image_tag != ""
-    error_message = "fastapi_image_tag doit etre renseigne (SHA Git du commit) des lors que enable_v2_api vaut true."
+    condition     = !var.enable_platform || var.fastapi_image_tag != ""
+    error_message = "fastapi_image_tag doit etre renseigne (SHA Git du commit) des lors que enable_platform vaut true."
   }
 
   validation {
@@ -153,15 +129,9 @@ variable "logs_kms_key_arn" {
   default     = ""
 }
 
-variable "fastapi_agentcore_runtime_arn" {
-  type        = string
-  description = "ARN d'un Runtime AgentCore exterieur a ce stack. Vide = celui du stack des que enable_agentcore_control_plane est vrai, sinon reponses factices."
-  default     = ""
-}
-
 variable "fastapi_agent_deadline_seconds" {
   type        = number
-  description = "Duree maximale d'une reponse de l'agent. Les durees maximales de la fonction et de la passerelle en decoulent. Le Runtime V1 refuse plus de 120 s."
+  description = "Duree maximale d'une reponse de l'agent. Les durees maximales de la fonction et de la passerelle en decoulent. Le Runtime refuse plus de 120 s."
   default     = 120
 }
 

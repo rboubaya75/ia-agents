@@ -4,7 +4,7 @@ locals {
 }
 
 resource "aws_bedrockagentcore_memory" "agent" {
-  count = var.enable_agentcore_control_plane ? 1 : 0
+  count = var.enable_platform ? 1 : 0
 
   name                  = local.agentcore_memory_name
   description           = "WildRydes ${var.environment} AgentCore Memory"
@@ -13,7 +13,7 @@ resource "aws_bedrockagentcore_memory" "agent" {
 }
 
 resource "terraform_data" "agentcore_memory_preferences_strategy" {
-  count = var.enable_agentcore_control_plane ? 1 : 0
+  count = var.enable_platform ? 1 : 0
 
   triggers_replace = {
     memory_id           = aws_bedrockagentcore_memory.agent[0].id
@@ -54,7 +54,7 @@ resource "terraform_data" "agentcore_memory_preferences_strategy" {
 }
 
 resource "terraform_data" "agentcore_memory_preferences_verification" {
-  count = var.enable_agentcore_control_plane ? 1 : 0
+  count = var.enable_platform ? 1 : 0
 
   triggers_replace = {
     memory_id           = aws_bedrockagentcore_memory.agent[0].id
@@ -90,7 +90,7 @@ resource "terraform_data" "agentcore_memory_preferences_verification" {
 }
 
 resource "aws_bedrockagentcore_agent_runtime" "agent" {
-  count = var.enable_agentcore_control_plane ? 1 : 0
+  count = var.enable_platform ? 1 : 0
 
   agent_runtime_name = local.agentcore_runtime_name
   description        = "WildRydes ${var.environment} AgentCore Runtime with IAM-only inbound invocation"
@@ -133,26 +133,19 @@ resource "aws_bedrockagentcore_agent_runtime" "agent" {
   ]
 }
 
-# Le Deny ci-dessous refuse tout role absent de cette liste, quels que soient ses droits
-# IAM : le service V2 doit donc y figurer pour atteindre le Runtime.
-locals {
-  agent_runtime_invoker_role_arns = concat(
-    [module.agent_api_facade.role_arn],
-    module.fastapi_lambda[*].role_arn,
-  )
-}
-
+# Seul le service FastAPI atteint le Runtime. Le Deny refuse tout autre role, quels que
+# soient ses droits IAM.
 data "aws_iam_policy_document" "agent_runtime_invocation_boundary" {
-  count = var.enable_agentcore_control_plane ? 1 : 0
+  count = var.enable_platform ? 1 : 0
 
   statement {
-    sid     = "AllowOnlyApplicationRoles"
+    sid     = "AllowOnlyFastapiServiceRole"
     effect  = "Allow"
     actions = ["bedrock-agentcore:InvokeAgentRuntime"]
 
     principals {
       type        = "AWS"
-      identifiers = local.agent_runtime_invoker_role_arns
+      identifiers = [module.fastapi_lambda[0].role_arn]
     }
 
     resources = [aws_bedrockagentcore_agent_runtime.agent[0].agent_runtime_arn]
@@ -173,7 +166,7 @@ data "aws_iam_policy_document" "agent_runtime_invocation_boundary" {
     condition {
       test     = "ArnNotEquals"
       variable = "aws:PrincipalArn"
-      values   = local.agent_runtime_invoker_role_arns
+      values   = [module.fastapi_lambda[0].role_arn]
     }
   }
 
@@ -192,14 +185,14 @@ data "aws_iam_policy_document" "agent_runtime_invocation_boundary" {
 }
 
 resource "aws_bedrockagentcore_resource_policy" "agent_runtime_invocation_boundary" {
-  count = var.enable_agentcore_control_plane ? 1 : 0
+  count = var.enable_platform ? 1 : 0
 
   resource_arn = aws_bedrockagentcore_agent_runtime.agent[0].agent_runtime_arn
   policy       = data.aws_iam_policy_document.agent_runtime_invocation_boundary[0].json
 }
 
 resource "aws_bedrockagentcore_agent_runtime_endpoint" "default" {
-  count = var.enable_agentcore_control_plane ? 1 : 0
+  count = var.enable_platform ? 1 : 0
 
   name                  = var.agent_runtime_endpoint_name
   agent_runtime_id      = aws_bedrockagentcore_agent_runtime.agent[0].agent_runtime_id
@@ -209,7 +202,7 @@ resource "aws_bedrockagentcore_agent_runtime_endpoint" "default" {
 }
 
 resource "aws_bedrockagentcore_gateway" "tools_mcp" {
-  count = var.enable_agentcore_control_plane ? 1 : 0
+  count = var.enable_platform ? 1 : 0
 
   name            = "${local.name_prefix}-tools-mcp-gw"
   description     = "MCP tools gateway for WildRydes Runtime tool calls"
@@ -231,7 +224,7 @@ resource "aws_bedrockagentcore_gateway" "tools_mcp" {
 }
 
 data "aws_iam_policy_document" "tools_gateway_invocation_boundary" {
-  count = var.enable_agentcore_control_plane ? 1 : 0
+  count = var.enable_platform ? 1 : 0
 
   statement {
     sid     = "AllowOnlyRuntimeRole"
@@ -267,7 +260,7 @@ data "aws_iam_policy_document" "tools_gateway_invocation_boundary" {
 }
 
 resource "aws_bedrockagentcore_resource_policy" "tools_gateway_invocation_boundary" {
-  count = var.enable_agentcore_control_plane ? 1 : 0
+  count = var.enable_platform ? 1 : 0
 
   resource_arn = aws_bedrockagentcore_gateway.tools_mcp[0].gateway_arn
   policy       = data.aws_iam_policy_document.tools_gateway_invocation_boundary[0].json

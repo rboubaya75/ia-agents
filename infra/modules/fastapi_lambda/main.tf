@@ -90,8 +90,6 @@ resource "aws_iam_role_policy" "service" {
 
 # Un Runtime est invoque a travers son endpoint : les deux ARN sont evalues.
 data "aws_iam_policy_document" "runtime_invoke" {
-  count = var.runtime_enabled ? 1 : 0
-
   statement {
     sid       = "InvokeOnlyConfiguredAgentRuntime"
     actions   = ["bedrock-agentcore:InvokeAgentRuntime"]
@@ -107,11 +105,9 @@ data "aws_iam_policy_document" "runtime_invoke" {
 }
 
 resource "aws_iam_role_policy" "runtime_invoke" {
-  count = var.runtime_enabled ? 1 : 0
-
   name   = "runtime-invoke"
   role   = aws_iam_role.this.id
-  policy = data.aws_iam_policy_document.runtime_invoke[0].json
+  policy = data.aws_iam_policy_document.runtime_invoke.json
 }
 
 # Lambda lit l'image avec sa propre identite de service, pas avec le role de la fonction.
@@ -169,7 +165,7 @@ resource "aws_lambda_function" "this" {
       JWKS_CACHE_TTL_SECONDS            = tostring(var.jwks_cache_ttl_seconds)
       JWKS_STALE_TOLERANCE_SECONDS      = tostring(var.jwks_stale_tolerance_seconds)
       JWKS_REFRESH_MIN_INTERVAL_SECONDS = tostring(var.jwks_refresh_min_interval_seconds)
-      AGENTCORE_RUNTIME_ARN             = var.runtime_enabled ? var.agentcore_runtime_arn : ""
+      AGENTCORE_RUNTIME_ARN             = var.agentcore_runtime_arn
       AGENT_RUNTIME_ENDPOINT_NAME       = var.agent_runtime_endpoint_name
       AGENT_DEADLINE_SECONDS            = tostring(var.agent_deadline_seconds)
       OPERATIONS_TABLE_NAME             = aws_dynamodb_table.operations.name

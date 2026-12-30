@@ -30,7 +30,7 @@ resource "aws_iam_role_policy" "gateway_trip_tools" {
 }
 
 resource "aws_bedrockagentcore_gateway_target" "trip_tools" {
-  count              = var.enable_agentcore_control_plane ? 1 : 0
+  count              = var.enable_platform ? 1 : 0
   name               = "${local.name_prefix}-trip-tools"
   gateway_identifier = aws_bedrockagentcore_gateway.tools_mcp[0].gateway_id
   description        = "Authenticated and idempotent trip CRUD tools backed by DynamoDB."

@@ -2,7 +2,7 @@
 
 - **Branche :** `migration/secure-agentcore-v2`
 - **Baseline V1 :** `20d4b12cb4666fe66eefbdf6b1605fe8f74daa03`
-- **Statut V2 :** cadrage et architecture documentaire
+- **Statut V2 :** MVP prêt à déployer — [guide de déploiement](docs/runbooks/deployer-la-v2.md)
 - **Environnement initial :** `test`
 - **Principe :** aucun développement structurant avant validation du HLD et des LLD concernés
 
@@ -120,7 +120,10 @@ Cette vue est un point de départ. Le chemin d’ingress, la répartition FastAP
 9. stratégie de tests et preuves ;
 10. frontend React V2.
 
-## Baseline V1 conservée
+## Baseline V1
+
+Ce schéma décrit la V1, pour mémoire. La V2 remplace la façade et son API Gateway par FastAPI et se
+déploie seule (`V2-ADR-022`) ; l’agent, sa mémoire et ses outils sont repris.
 
 ```text
 Browser / React

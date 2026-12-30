@@ -28,15 +28,6 @@ def _set_common_environment() -> None:
             "MCP_READ_TIMEOUT_SECONDS": "6",
             "MCP_WRITE_TIMEOUT_SECONDS": "5",
             "MCP_POOL_TIMEOUT_SECONDS": "2",
-            "RUNTIME_READY": "true",
-            "AGENT_RUNTIME_ARN": "arn:aws:bedrock-agentcore:eu-west-3:123456789012:runtime/industrial",
-            "AGENT_RUNTIME_ENDPOINT_NAME": "default",
-            "COGNITO_CLIENT_ID": "client-industrial",
-            "REQUEST_TIMEOUT_SECONDS": "28",
-            "RUNTIME_CONNECT_TIMEOUT_SECONDS": "2",
-            "RUNTIME_READ_TIMEOUT_SECONDS": "23",
-            "RUNTIME_DEADLINE_SAFETY_MS": "1500",
-            "MAX_BODY_BYTES": "16384",
         }
     )
 
@@ -59,19 +50,6 @@ def load_runtime() -> Any:
     return load_module(
         "industrial_runtime",
         ROOT / "deploy-agentcore" / "agents" / "phase_4_robust.py",
-    )
-
-
-def load_facade() -> Any:
-    _set_common_environment()
-    return load_module(
-        "industrial_facade",
-        ROOT
-        / "infra"
-        / "modules"
-        / "agent_api_facade"
-        / "src"
-        / "lambda_function.py",
     )
 
 

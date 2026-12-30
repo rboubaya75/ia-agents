@@ -2,7 +2,7 @@
 
 Idiome du depot : unittest, client boto3 remplace par Mock() sur l'attribut
 d'instance _client, variables d'environnement non necessaires (pas d'import
-Settings). Modele : tests/unit/test_agent_api_facade.py.
+Settings).
 """
 
 from __future__ import annotations

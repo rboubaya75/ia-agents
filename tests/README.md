@@ -59,7 +59,7 @@ Les SDK AWS, MCP et HTTP ne sont pas réimplémentés dans les tests.
 
 Les doubles de test sont placés uniquement aux frontières suivantes :
 
-- appel AgentCore Runtime depuis la façade ;
+- appel AgentCore Runtime depuis le service FastAPI ;
 - connexion AgentCore Gateway MCP depuis le Runtime ;
 - appels DynamoDB ou KMS depuis les Trip Tools ;
 - appels Memory depuis les hooks ;
@@ -121,7 +121,7 @@ scripts/
 └── run_industrial_test_suite.py
 
 .github/workflows/
-└── test-application-quality.yml
+└── v2-application-quality.yml
 ```
 
 ### `tests/unit`
@@ -129,7 +129,7 @@ scripts/
 Couvre notamment :
 
 - validation des payloads ;
-- contrats façade et Runtime ;
+- contrat entre le service FastAPI et l’agent ;
 - isolation Memory ;
 - idempotence et pagination Trips ;
 - compatibilité des SDK ;
@@ -147,7 +147,7 @@ Couvre les interactions entre plusieurs responsabilités et les comportements so
 - schémas d’événements redacted ;
 - chaîne de timeouts ;
 - frontières IAM complètes ;
-- invariants du retry Cognito côté frontend.
+- absence du Runtime dans les sources du front.
 
 ### Tests AWS E2E
 
@@ -164,16 +164,15 @@ Les tests AWS actifs restent manuels et soumis à confirmation. Ils utilisent un
 | `V1-RES-005` | deadline trop courte pour retry | fault injection | seconde tentative bloquée |
 | `V1-RES-006` | initialisations MCP concurrentes | concurrence | un seul client et une seule découverte |
 | `V1-RES-007` | reset du provider | lifecycle | fermeture et cache vidé |
-| `V1-IAM-001` | invocation directe Runtime | contrat IaC | façade seule autorisée, autres refusés |
+| `V1-IAM-001` | invocation directe Runtime | contrat IaC | service FastAPI seul autorisé, autres refusés |
 | `V1-IAM-002` | invocation directe Gateway | contrat IaC | rôle Runtime seul autorisé |
-| `V1-IAM-003` | privilèges de la façade | contrat IaC | Runtime exact, délégation utilisateur refusée |
+| `V1-IAM-003` | privilèges du service FastAPI | contrat IaC | Runtime exact, délégation utilisateur refusée |
 | `V1-IAM-004` | privilèges Trip Tools | contrat IaC | table exacte et clé HMAC exacte |
 | `V1-OBS-001` | fuite dans le log d’invocation | contrat dynamique | hashes, durée, type d’erreur uniquement |
 | `V1-OBS-002` | fuite lors de l’injection tool | contrat dynamique | contexte écrasé, log redacted |
 | `V1-OBS-003` | événement manquant | contrat statique | catalogue opérationnel présent |
 | `V1-PERF-001` | timeout incohérent | contrat de budget | timeouts strictement emboîtés |
-| `V1-FE-001` | double retry 401 ou nouvelle opération | contrat frontend | un retry, même `operationId` |
-| `V1-FE-002` | exposition du Runtime au navigateur | contrat frontend | seule l’URL API Gateway est référencée |
+| `V1-FE-002` | exposition du Runtime au navigateur | contrat frontend | aucune référence au Runtime dans le front |
 
 ## 5. Pyramide de test
 
@@ -320,7 +319,7 @@ Règles supplémentaires :
 La suite tourne dans la porte de qualité de l’application :
 
 ```text
-.github/workflows/test-application-quality.yml
+.github/workflows/v2-application-quality.yml
 ```
 
 Il exécute :

@@ -46,7 +46,7 @@ variable "common_tags" {
 # conversationnel n'a aucun préflight CORS à négocier, et le jeton ne traverse jamais
 # une frontière d'origine.
 #
-# Nulle par défaut : le chemin V1 ne déclare pas d'origine API et n'est pas modifié.
+# Nulle tant que l'API n'est pas déployée.
 #
 # Le secret est porté par `api_origin_verify_secret` et non par un champ de cet objet.
 # Une valeur sensible contamine toute expression qui la touche — y compris le simple

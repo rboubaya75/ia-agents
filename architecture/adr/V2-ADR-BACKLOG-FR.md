@@ -192,6 +192,7 @@ Le choix ne peut pas conduire à utiliser Bedrock managed Agents.
 | V2-ADR-018 | Stratégie de tests RAG et seuils de qualité — **rédigé, `Draft` en attente de revue** (`V2-ADR-018-tests-rag-seuils-qualite.md`). Écarte les seuils absolus au profit d'une non-régression contre une baseline versionnée ; sépare le dataset de retrieval (déterministe, bloquant) du dataset de génération (non déterministe, publié) ; impose un corpus de fixtures figé, indépendant du corpus de production | V2-ADR-003, V2-ADR-010, V2-ADR-012, V2-ADR-013, V2-ADR-017, V2-ADR-019 |
 | V2-ADR-020 | Transport et ancrage de confiance de l’identité — **rédigé, `Draft` en attente de revue** (`V2-ADR-020-identite-transport-ancrage-confiance.md`). Tranche la source depuis laquelle FastAPI relit les claims, laissée ouverte par `V2-ADR-006` et signalée par `V2-ADR-011` | V2-ADR-001, V2-ADR-006, V2-ADR-008, V2-ADR-011, V2-ADR-016 |
 | V2-ADR-021 | FastAPI sur Lambda en réponse diffusée — **rédigé** (`V2-ADR-021-fastapi-sur-lambda.md`). Remplace `V2-ADR-007` et fixe le registre d’annulation partagé | V2-ADR-001, V2-ADR-011, V2-ADR-016, V2-ADR-020 |
+| V2-ADR-022 | La V2 se déploie sans la V1 — **rédigé** (`V2-ADR-022-deploiement-autonome-v2.md`). Un seul workflow, façade V1 retirée | V2-ADR-001, V2-ADR-002, V2-ADR-021 |
 
 ## 6. Priorité d’instruction
 
