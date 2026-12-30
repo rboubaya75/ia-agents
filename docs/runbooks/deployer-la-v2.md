@@ -41,10 +41,12 @@ En cas d'erreur, lire dans CloudWatch `/aws/lambda/wildrydes-test-fastapi`, puis
 
 ## Tout détruire
 
-**Actions → Test Terraform Stack → Run workflow**, même branche :
+**Actions → V2 Destroy → Run workflow**, même branche :
 
-1. `destroy-plan` pour lire ce qui sera supprimé ;
+1. `plan` pour lire ce qui sera supprimé, sans rien toucher ;
 2. `destroy`, avec `confirm_destroy` coché.
+
+Lancée pendant un déploiement, la destruction attend sa fin.
 
 Les données partent avec : voyages, mémoire de l'agent et comptes utilisateurs. Le socle du compte
 et l'état Terraform restent.

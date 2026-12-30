@@ -1,0 +1,212 @@
+name: V2 Destroy
+
+# Supprime tout ce que v2-platform-deploy.yml a cree dans l'environnement de test, donnees
+# comprises : voyages, memoire de l'agent, comptes utilisateurs, images et front. Le socle du
+# compte (infra/bootstrap) n'est pas concerne.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "plan = voir ce qui serait supprime, sans rien toucher. destroy = supprimer."
+        required: true
+        type: choice
+        options:
+          - plan
+          - destroy
+        default: plan
+      confirm_destroy:
+        description: "Requis pour destroy. La suppression est definitive, donnees comprises."
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Groupe partage avec v2-platform-deploy.yml : l'etat Terraform n'a pas de verrou, un
+# deploiement et une destruction simultanes le corrompraient. Le second attend le premier.
+concurrency:
+  group: v2-environment-test
+  cancel-in-progress: false
+
+env:
+  STACK_PATH: infra/environments/test
+  TF_VERSION: "1.9.0"
+  AWS_REGION: eu-west-3
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  request-gate:
+    name: Destruction Request Gate
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/migration/secure-agentcore-v2'
+    steps:
+      - name: Require confirmation
+        env:
+          MODE: ${{ inputs.mode }}
+          CONFIRM_DESTROY: ${{ inputs.confirm_destroy }}
+        run: |
+          if [ "$MODE" = "destroy" ] && [ "$CONFIRM_DESTROY" != "true" ]; then
+            echo "mode=destroy exige confirm_destroy coche."
+            exit 1
+          fi
+
+  destroy-plan:
+    name: Plan Destruction
+    runs-on: ubuntu-latest
+    needs: request-gate
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      plan_exit_code: ${{ steps.plan.outputs.exitcode }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: v2-destroy-plan
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Terraform init
+        working-directory: ${{ env.STACK_PATH }}
+        run: terraform init
+
+      # Aucune variable n'est necessaire : tout ce qui est dans l'etat est supprime, que la
+      # plateforme soit deployee en entier ou a moitie.
+      - name: Terraform destroy plan
+        id: plan
+        working-directory: ${{ env.STACK_PATH }}
+        run: |
+          set +e
+          terraform plan -destroy -detailed-exitcode -lock-timeout=60s -out=tfdestroyplan
+          exitcode=$?
+          set -e
+          echo "exitcode=$exitcode" >> "$GITHUB_OUTPUT"
+          if [ "$exitcode" -eq 0 ]; then
+            echo "Rien a detruire : l'environnement est vide." | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ "$exitcode" -ne 2 ]; then
+            echo "Le plan de destruction a echoue avec le code ${exitcode}."
+            exit 1
+          fi
+
+      - name: Render destroy plan evidence
+        if: steps.plan.outputs.exitcode == '2'
+        working-directory: ${{ env.STACK_PATH }}
+        run: |
+          terraform show -no-color tfdestroyplan > tfdestroyplan.txt
+          terraform show -json tfdestroyplan > tfdestroyplan.json
+          python3 ../../../scripts/terraform_plan_guard.py analyze \
+            --plan-json tfdestroyplan.json \
+            --summary-output tfdestroyplan-summary.md \
+            --policy report-only
+          python3 ../../../scripts/terraform_plan_guard.py record \
+            --plan tfdestroyplan \
+            --metadata-output tfdestroyplan-metadata.json \
+            --commit-sha "${GITHUB_SHA}" \
+            --stack-path "${{ env.STACK_PATH }}" \
+            --run-id "${GITHUB_RUN_ID}" \
+            --terraform-version "${TF_VERSION}"
+          cat tfdestroyplan-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload explicit destroy plan artifact
+        if: steps.plan.outputs.exitcode == '2'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: tfdestroyplan-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ env.STACK_PATH }}/tfdestroyplan
+            ${{ env.STACK_PATH }}/tfdestroyplan.txt
+            ${{ env.STACK_PATH }}/tfdestroyplan.json
+            ${{ env.STACK_PATH }}/tfdestroyplan-summary.md
+            ${{ env.STACK_PATH }}/tfdestroyplan-metadata.json
+          retention-days: 14
+          if-no-files-found: error
+
+  destroy:
+    name: Destroy Environment
+    runs-on: ubuntu-latest
+    needs: destroy-plan
+    if: |
+      inputs.mode == 'destroy' &&
+      inputs.confirm_destroy == true &&
+      needs.destroy-plan.outputs.plan_exit_code == '2'
+    environment:
+      name: test
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: v2-destroy
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Download reviewed destroy plan
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: tfdestroyplan-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ env.STACK_PATH }}
+
+      - name: Verify immutable destroy plan artifact
+        working-directory: ${{ env.STACK_PATH }}
+        run: |
+          python3 ../../../scripts/terraform_plan_guard.py verify \
+            --plan tfdestroyplan \
+            --metadata tfdestroyplan-metadata.json \
+            --expected-commit-sha "${GITHUB_SHA}" \
+            --expected-stack-path "${{ env.STACK_PATH }}" \
+            --expected-run-id "${GITHUB_RUN_ID}" \
+            --expected-terraform-version "${TF_VERSION}"
+          cat tfdestroyplan-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Terraform init
+        working-directory: ${{ env.STACK_PATH }}
+        run: terraform init
+
+      - name: Terraform destroy exact reviewed plan
+        working-directory: ${{ env.STACK_PATH }}
+        run: terraform apply -auto-approve -lock-timeout=120s tfdestroyplan
+
+      - name: Confirm nothing remains
+        working-directory: ${{ env.STACK_PATH }}
+        run: |
+          remaining="$(terraform state list)"
+          if [ -n "$remaining" ]; then
+            echo "Ressources encore presentes :"
+            echo "$remaining"
+            exit 1
+          fi
+          echo "Environnement detruit : aucune ressource ne reste dans l'etat Terraform." \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload errored tfstate
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: v2-destroy-errored-tfstate-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ env.STACK_PATH }}/errored.tfstate
+          retention-days: 7
+          if-no-files-found: ignore

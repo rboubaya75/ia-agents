@@ -28,8 +28,9 @@ Le compte AWS est vide : c'est le moment le moins coûteux pour séparer les deu
    du Runtime, quels que soient ses droits IAM.
 5. **L'image de l'agent porte un tag dérivé du contenu de `deploy-agentcore`.** Tant que ce dossier
    ne change pas, l'agent n'est ni reconstruit ni redéployé.
-6. **`test-terraform-stack.yml` contrôle les PR et détruit l'environnement** à la demande. Il ne crée
-   plus rien.
+6. **`v2-destroy.yml` détruit l'environnement** à la demande. Il partage un verrou avec le déploiement :
+   les deux ne tournent jamais ensemble. `test-terraform-stack.yml` ne fait que contrôler les PR, sans
+   accès à AWS.
 
 La branche V1 devient une archive. Elle ne doit plus être déployée dans ce compte.
 
@@ -60,5 +61,5 @@ La branche V1 devient une archive. Elle ne doit plus être déployée dans ce co
 ## Références
 
 - `V2-ADR-021` ; `docs/runbooks/deployer-la-v2.md` ;
-- `.github/workflows/v2-platform-deploy.yml`, `.github/workflows/test-terraform-stack.yml` ;
+- `.github/workflows/v2-platform-deploy.yml`, `.github/workflows/v2-destroy.yml` ;
 - `infra/environments/test/agentcore_native.tf`, `infra/environments/test/v2_api.tf`.
