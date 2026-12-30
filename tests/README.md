@@ -121,7 +121,7 @@ scripts/
 └── run_industrial_test_suite.py
 
 .github/workflows/
-└── test-industrial-quality.yml
+└── test-application-quality.yml
 ```
 
 ### `tests/unit`
@@ -317,10 +317,10 @@ Règles supplémentaires :
 
 ## 10. CI industrielle
 
-Le workflow dédié :
+La suite tourne dans la porte de qualité de l’application :
 
 ```text
-.github/workflows/test-industrial-quality.yml
+.github/workflows/test-application-quality.yml
 ```
 
 Il exécute :

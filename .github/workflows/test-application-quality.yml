@@ -7,7 +7,11 @@ on:
     paths:
       - "deploy-agentcore/**"
       - "frontend/**"
+      - "lambda/**"
+      - "infra/environments/test/agentcore_native.tf"
       - "infra/modules/agent_api_facade/**"
+      - "infra/modules/api_gateway_agent_ingress/**"
+      - "infra/modules/trip_tools_lambda/**"
       - "scripts/**"
       - "tests/**"
       - ".github/workflows/test-application-quality.yml"
@@ -18,7 +22,11 @@ on:
     paths:
       - "deploy-agentcore/**"
       - "frontend/**"
+      - "lambda/**"
+      - "infra/environments/test/agentcore_native.tf"
       - "infra/modules/agent_api_facade/**"
+      - "infra/modules/api_gateway_agent_ingress/**"
+      - "infra/modules/trip_tools_lambda/**"
       - "scripts/**"
       - "tests/**"
       - ".github/workflows/test-application-quality.yml"
@@ -56,17 +64,14 @@ jobs:
           python -m pip check
 
       - name: Compile Python sources
+        run: python -m compileall -q deploy-agentcore lambda tests scripts infra/modules
+
+      - name: Detect obvious sensitive logging patterns
         run: |
-          python -m py_compile \
-            infra/modules/agent_api_facade/src/lambda_function.py \
-            deploy-agentcore/agents/entrypoint.py \
-            deploy-agentcore/agents/phase_4.py \
-            deploy-agentcore/agents/phase_4_robust.py \
-            deploy-agentcore/lambda_function_code.py \
-            deploy-agentcore/lambda_function_hardened.py \
-            scripts/preflight_application_deploy.py \
-            scripts/validate_secure_facade_contract.py \
-            scripts/terraform_plan_guard.py
+          if grep -RInE "(print|logging\.(debug|info|warning|error))\(.*(password|token|jwt|client_secret)" deploy-agentcore lambda tests scripts; then
+            echo "Potential sensitive logging pattern found. Please review and redact."
+            exit 1
+          fi
 
       - name: Verify Runtime imports
         run: |
@@ -103,6 +108,34 @@ jobs:
           path: unit-test-results.log
           retention-days: 7
           if-no-files-found: error
+
+      - name: Run industrial contracts
+        run: |
+          set -o pipefail
+          python scripts/run_industrial_test_suite.py \
+            --output industrial-test-results.json \
+            2>&1 | tee industrial-test-results.log
+
+      - name: Verify industrial evidence completeness
+        run: |
+          jq -e '
+            .schemaVersion == 1 and
+            .suite.testsRun == .suite.testsDiscovered and
+            .suite.testsRun >= 17 and
+            (.cases | length) == .suite.testsRun and
+            ([.cases[].caseId | select(. == "UNMAPPED")] | length) == 0
+          ' industrial-test-results.json >/dev/null
+
+      - name: Upload industrial evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: industrial-test-results-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            industrial-test-results.log
+            industrial-test-results.json
+          retention-days: 90
+          if-no-files-found: warn
 
       - name: Audit Python dependencies
         run: python -m pip_audit --strict
