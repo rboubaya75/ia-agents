@@ -264,4 +264,9 @@ resource "aws_bedrockagentcore_resource_policy" "tools_gateway_invocation_bounda
 
   resource_arn = aws_bedrockagentcore_gateway.tools_mcp[0].gateway_arn
   policy       = data.aws_iam_policy_document.tools_gateway_invocation_boundary[0].json
+
+  # AgentCore refuse un role qu'il ne voit pas encore (« Invalid principal in policy »), et
+  # IAM met quelques secondes a propager une creation. Le Runtime, qui assume ce meme role
+  # et prend plusieurs minutes, ne peut etre cree qu'une fois le role visible.
+  depends_on = [aws_bedrockagentcore_agent_runtime.agent]
 }
