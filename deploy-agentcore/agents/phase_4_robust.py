@@ -58,10 +58,13 @@ if "get_trips is paginated" not in base.PHASE4_SYSTEM_PROMPT_BASE:
     base.PHASE4_SYSTEM_PROMPT_BASE += (
         "- get_trips is paginated: use nextToken only when another page is needed.\n"
     )
-if "Only invoke create_trip or update_trip" not in base.PHASE4_SYSTEM_PROMPT_BASE:
+if "Before creating or updating a trip, summarise it" not in base.PHASE4_SYSTEM_PROMPT_BASE:
     base.PHASE4_SYSTEM_PROMPT_BASE += (
-        "- Only invoke create_trip or update_trip on a turn where the current user "
-        "message explicitly starts with 'Je confirme' or 'I confirm'.\n"
+        "- Before creating or updating a trip, summarise it and ask the user to confirm. "
+        "A plain agreement such as 'oui', 'ok', 'je confirme' or 'yes' is enough: call the "
+        "tool at once and never ask for an exact phrase.\n"
+        "- If the user agrees but adds a question or a condition, answer it first, then ask "
+        "again.\n"
     )
 
 _CONTEXT_FIELDS = {
@@ -78,6 +81,17 @@ _CONFIRMATION_PATTERN = re.compile(
     r"(?:creation|update|change|operation|trip)\b.*$)"
 )
 
+# A plain agreement, and nothing else: one unknown word, a question or a condition and the
+# whole message stops matching. « oui, mais plutot le 6 » is not a confirmation.
+_AGREEMENT = (
+    r"(?:oui|ok|okay|d'accord|c'est bon|c'est d'accord|vas y|vas-y|allez y|allez-y|parfait|"
+    r"je confirme|je valide|je suis d'accord|yes|yep|sure|go ahead|confirmed|i confirm|i agree)"
+)
+_COURTESY = r"(?:merci|s'il te plait|s'il vous plait|stp|svp|please|thanks|thank you)"
+_AGREEMENT_PATTERN = re.compile(
+    rf"^{_AGREEMENT}(?:[ ,.!]+(?:{_AGREEMENT}|{_COURTESY}))*[ .!]*$"
+)
+
 
 class InvocationState:
     """Tracks whether a confirmed mutation may already have produced a side effect."""
@@ -91,13 +105,15 @@ def _normalize_confirmation_text(value: str) -> str:
     without_accents = "".join(
         char for char in normalized if not unicodedata.combining(char)
     )
-    return re.sub(r"\s+", " ", without_accents.strip().lower())
+    straight_quotes = without_accents.replace("\u2019", "'")
+    return re.sub(r"\s+", " ", straight_quotes.strip().lower())
 
 
 def is_explicit_confirmation(prompt: str) -> bool:
-    """Return true only for a current-turn, explicit confirmation phrase."""
+    """Return true only when the current user message is, as a whole, an agreement."""
 
-    return bool(_CONFIRMATION_PATTERN.match(_normalize_confirmation_text(prompt)))
+    text = _normalize_confirmation_text(prompt)
+    return bool(_CONFIRMATION_PATTERN.match(text) or _AGREEMENT_PATTERN.match(text))
 
 
 def _canonical_business_payload(tool_input: Dict[str, Any]) -> str:
