@@ -609,6 +609,8 @@ def invoke_agent_once(request: ValidatedRequest, tools: list[Any]) -> str:
 
     agent = Agent(
         system_prompt=build_system_prompt(),
+        # Strands prints every answer to stdout by default, hence into CloudWatch.
+        callback_handler=None,
         model=BedrockModel(**model_config),
         session_manager=FileSessionManager(
             session_id=request.session_id, session_dir=SESSION_DIR
