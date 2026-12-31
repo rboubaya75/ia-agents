@@ -35,8 +35,13 @@ variable "cognito_invited_users" {
 
 variable "agentcore_model_id" {
   type        = string
-  description = "Bedrock model or inference profile identifier for the AgentCore runtime in eu-west-3."
-  default     = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+  description = "Profil d'inference Bedrock utilise par l'agent. Le prefixe eu. garde le traitement dans l'Union europeenne. Un modele Amazon s'utilise sans formalite ; un modele Anthropic exige d'abord un formulaire dans la console Bedrock."
+  default     = "eu.amazon.nova-2-lite-v1:0"
+
+  validation {
+    condition     = startswith(var.agentcore_model_id, "eu.")
+    error_message = "agentcore_model_id doit designer un profil d'inference europeen (prefixe eu.) : les droits IAM de l'agent en sont deduits."
+  }
 }
 
 variable "agent_runtime_endpoint_name" {

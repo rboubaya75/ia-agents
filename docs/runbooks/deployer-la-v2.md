@@ -4,7 +4,8 @@
 
 1. Le socle du compte est appliqué et les deux secrets `AWS_ROLE_ARN` existent
    ([`infra/bootstrap/README.md`](../../infra/bootstrap/README.md)).
-2. Dans Bedrock, région `eu-west-3`, le modèle Claude Haiku 4.5 répond dans le *Playground*.
+2. Dans Bedrock, région `eu-west-3`, le modèle Amazon Nova 2 Lite répond dans le *Playground*. Il ne
+   demande aucune formalité, contrairement aux modèles Anthropic (`agentcore_model_id`).
 3. Dans Service Quotas, le quota Lambda « Concurrent executions » dépasse 10 : chaque réponse en
    cours occupe une exécution.
 
