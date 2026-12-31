@@ -62,6 +62,11 @@ output "trip_tools_lambda_log_group_name" {
   value = module.trip_tools_lambda.log_group_name
 }
 
+output "flight_search_secret_name" {
+  description = "Secret ou deposer la cle du fournisseur de vols."
+  value       = module.flight_search_lambda.provider_secret_name
+}
+
 output "agent_service_name" {
   value = local.agentcore_runtime_name
 }

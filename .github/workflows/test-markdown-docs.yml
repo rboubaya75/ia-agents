@@ -86,5 +86,6 @@ jobs:
             architecture/adr/V2-ADR-020-identite-transport-ancrage-confiance.md \
             architecture/adr/V2-ADR-021-fastapi-sur-lambda.md \
             architecture/adr/V2-ADR-022-deploiement-autonome-v2.md \
+            architecture/adr/V2-ADR-023-recherche-de-vols.md \
             docs/README.md \
             docs/runbooks/deployer-la-v2.md

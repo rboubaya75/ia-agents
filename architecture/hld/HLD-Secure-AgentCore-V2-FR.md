@@ -610,7 +610,8 @@ Les ADR du corpus V2 sont `Accepted`, sauf `V2-ADR-007`, remplacé par `V2-ADR-0
   retrieval déterministe et bloquant ;
 - `V2-ADR-020` : transport et ancrage de confiance de l’identité ;
 - `V2-ADR-021` : FastAPI sur Lambda en réponse diffusée, registre d’annulation DynamoDB ;
-- `V2-ADR-022` : la V2 se déploie sans la V1, par un seul workflow.
+- `V2-ADR-022` : la V2 se déploie sans la V1, par un seul workflow ;
+- `V2-ADR-023` : recherche de vols en ligne, en lecture seule, par la Gateway AgentCore.
 
 ### Préconditions à prouver avant implémentation
 

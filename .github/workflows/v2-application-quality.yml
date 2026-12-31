@@ -12,6 +12,7 @@ on:
       - "app/**"
       - "agents/**"
       - "deploy-agentcore/**"
+      - "lambda/**"
       - "frontend/**"
       - "Dockerfile"
       - "infra/environments/test/**"
@@ -27,6 +28,7 @@ on:
       - "app/**"
       - "agents/**"
       - "deploy-agentcore/**"
+      - "lambda/**"
       - "frontend/**"
       - "Dockerfile"
       - "infra/environments/test/**"
@@ -152,11 +154,11 @@ jobs:
           python -m pip check
 
       - name: Compile Python sources
-        run: python -m compileall -q deploy-agentcore tests scripts
+        run: python -m compileall -q deploy-agentcore lambda tests scripts
 
       - name: Detect obvious sensitive logging patterns
         run: |
-          if grep -RInE "(print|logging\.(debug|info|warning|error))\(.*(password|token|jwt|client_secret)" deploy-agentcore app agents tests scripts; then
+          if grep -RInE "(print|logging\.(debug|info|warning|error))\(.*(password|token|jwt|client_secret)" deploy-agentcore lambda app agents tests scripts; then
             echo "Potential sensitive logging pattern found. Please review and redact."
             exit 1
           fi

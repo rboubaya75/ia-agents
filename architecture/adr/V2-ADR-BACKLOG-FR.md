@@ -193,6 +193,7 @@ Le choix ne peut pas conduire à utiliser Bedrock managed Agents.
 | V2-ADR-020 | Transport et ancrage de confiance de l’identité — **rédigé, `Draft` en attente de revue** (`V2-ADR-020-identite-transport-ancrage-confiance.md`). Tranche la source depuis laquelle FastAPI relit les claims, laissée ouverte par `V2-ADR-006` et signalée par `V2-ADR-011` | V2-ADR-001, V2-ADR-006, V2-ADR-008, V2-ADR-011, V2-ADR-016 |
 | V2-ADR-021 | FastAPI sur Lambda en réponse diffusée — **rédigé** (`V2-ADR-021-fastapi-sur-lambda.md`). Remplace `V2-ADR-007` et fixe le registre d’annulation partagé | V2-ADR-001, V2-ADR-011, V2-ADR-016, V2-ADR-020 |
 | V2-ADR-022 | La V2 se déploie sans la V1 — **rédigé** (`V2-ADR-022-deploiement-autonome-v2.md`). Un seul workflow, façade V1 retirée | V2-ADR-001, V2-ADR-002, V2-ADR-021 |
+| V2-ADR-023 | Recherche de vols en ligne — **rédigé** (`V2-ADR-023-recherche-de-vols.md`). Outil en lecture seule, fournisseur remplaçable | V2-ADR-006, V2-ADR-008, V2-ADR-022 |
 
 ## 6. Priorité d’instruction
 

@@ -115,6 +115,9 @@ resource "aws_bedrockagentcore_agent_runtime" "agent" {
     GATEWAY_AUTH_MODE         = "aws_iam"
     REQUIRE_MCP_TOOLS         = "true"
     MAX_PROMPT_CHARS          = "4000"
+
+    # La recherche de vols est l'outil le plus lent : 18 s au plus (V2-ADR-023).
+    MCP_READ_TIMEOUT_SECONDS = "20"
   }
 
   network_configuration {

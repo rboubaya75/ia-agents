@@ -26,6 +26,7 @@ Ajouter `iam.tf`, `logging.tf`, `alarms.tf` ou `policies.tf` lorsque le module l
 | `frontend_static_site` | Front, S3 et CloudFront |
 | `cognito_web_auth` | Comptes utilisateurs |
 | `trip_tools_lambda` | Outils de voyage appelés par l'agent |
+| `flight_search_lambda` | Recherche de vols appelée par l'agent |
 | `dynamodb_trips` | Données de voyage |
 | `ecr_container_repository` | Dépôts d'images |
 

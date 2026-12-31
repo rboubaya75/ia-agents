@@ -25,6 +25,18 @@ plateforme puis publie le front. L'adresse du chatbot figure dans le résumé du
 
 En cas d'échec, corriger puis relancer en `full` : ce qui existe déjà est conservé.
 
+## Activer la recherche de vols
+
+À faire une fois après le premier déploiement, puis après chaque *V2 Destroy*.
+
+1. Créer un compte sur [serpapi.com](https://serpapi.com) et copier la clé API.
+2. Console AWS, région Paris : **Secrets Manager → `wildrydes-test/flight-search/provider-key` →
+   Retrieve secret value → Set secret value → Plaintext**. Remplacer tout le contenu par la clé
+   seule, sans guillemets ni accolades, puis enregistrer.
+
+La clé est prise en compte à la recherche suivante, sans redéploiement. Pour en changer, refaire
+l'étape 2 : la nouvelle valeur s'applique en 5 minutes au plus.
+
 ## Créer un utilisateur
 
 L'inscription publique est fermée. Dans la console AWS, **Cognito → `wildrydes-test-users` → Users →
@@ -35,7 +47,8 @@ Il est valable 3 jours et se change à la première connexion.
 
 1. Ouvrir l'adresse du chatbot et se connecter.
 2. Demander « Quels sont mes voyages ? » : l'agent répond, même si la liste est vide.
-3. Annuler une réponse en cours : l'affichage s'arrête en une à deux secondes.
+3. Demander un vol daté : l'agent cite des prix et donne un lien vers les résultats.
+4. Annuler une réponse en cours : l'affichage s'arrête en une à deux secondes.
 
 En cas d'erreur, lire dans CloudWatch `/aws/lambda/wildrydes-test-fastapi`, puis les groupes
 `/aws/bedrock-agentcore/runtimes/`.
