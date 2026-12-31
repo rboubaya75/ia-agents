@@ -53,7 +53,7 @@ Guidelines:
 - Keep answers concise and helpful.
 """
 
-MODEL_ID = os.getenv("MODEL_ID", "eu.anthropic.claude-haiku-4-5-20251001-v1:0")
+MODEL_ID = os.getenv("MODEL_ID", "eu.amazon.nova-2-lite-v1:0")
 REGION = os.getenv("AWS_REGION", os.getenv("AWS_DEFAULT_REGION", "eu-west-3"))
 SESSION_DIR = os.getenv("SESSION_DIR", "/tmp/sessions")
 MEMORY_ID = os.getenv("MEMORY_ID", "")
@@ -609,6 +609,8 @@ def invoke_agent_once(request: ValidatedRequest, tools: list[Any]) -> str:
 
     agent = Agent(
         system_prompt=build_system_prompt(),
+        # Strands prints every answer to stdout by default, hence into CloudWatch.
+        callback_handler=None,
         model=BedrockModel(**model_config),
         session_manager=FileSessionManager(
             session_id=request.session_id, session_dir=SESSION_DIR
