@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 import importlib.util
 import os
 from pathlib import Path
@@ -56,6 +57,14 @@ def payload(prompt: str = "Plan a trip") -> dict:
 
 
 class RuntimeRobustnessTests(unittest.TestCase):
+    def test_prompt_lists_the_weekdays_to_come(self) -> None:
+        prompt = runtime.base.build_system_prompt()
+        today = datetime.now(timezone.utc)
+        self.assertIn(f"Today is {today:%A %Y-%m-%d}.", prompt)
+        for offset in (1, 7, 21):
+            day = today + timedelta(days=offset)
+            self.assertIn(f"{day:%A %Y-%m-%d}", prompt)
+
     def test_validate_request_accepts_complete_facade_contract(self) -> None:
         request = runtime.validate_request(payload(" Plan a trip "))
         self.assertEqual(request.prompt, "Plan a trip")

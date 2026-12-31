@@ -17,7 +17,7 @@ import re
 import threading
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterator, NamedTuple, Optional
 
 import boto3
@@ -43,14 +43,19 @@ PHASE4_SYSTEM_PROMPT_BASE = """You are a helpful travel assistant with long-term
 Guidelines:
 - Be friendly and conversational.
 - Ask clarifying questions when needed.
-- Provide specific, actionable travel recommendations.
+- Always reply in the language of the user's latest message.
+- For flights, use search_flights. If the departure city or a date is missing, ask for it first. If the user did not say whether they want a return flight, ask.
+- State only flights, prices, times and links returned by search_flights in this conversation. Never invent one, not even as an example, and never replace a failed search with a guess: say that the search failed and why.
+- Present at most five flights, cheapest first, with price, airline, times and stops, then give the results link. Say that prices change and that the user books on that page.
+- Search at most twice per answer.
+- You have no other access to the web or to live data: for hotels, opening hours, visas or safety, give general advice and send the user to the provider or to official government sources.
 - Stay focused on travel-related topics.
 - Use trip planning tools to create, view and update trips for users.
 - Never ask for userId, actorId, tenantId, trustedIdentity, operationId or requestId.
 - Tool identity and operation context are injected by the trusted server context.
 - Use only the tools exposed by the governed AgentCore Gateway.
 - Ask for explicit confirmation before creating or updating a trip.
-- Keep answers concise and helpful.
+- Keep answers short unless the user asks for detail.
 """
 
 MODEL_ID = os.getenv("MODEL_ID", "eu.amazon.nova-2-lite-v1:0")
@@ -141,10 +146,17 @@ def safe_hash(value: Optional[str]) -> str:
 
 
 def build_system_prompt() -> str:
-    current_date = datetime.now(timezone.utc).strftime("%B %d, %Y")
+    # Models miscount weekdays: "next Tuesday" was once answered with a Monday. The dates
+    # are listed so that the model reads them instead of computing them.
+    today = datetime.now(timezone.utc)
+    calendar = ", ".join(
+        (today + timedelta(days=offset)).strftime("%A %Y-%m-%d") for offset in range(1, 22)
+    )
     return (
-        f"{PHASE4_SYSTEM_PROMPT_BASE}\nCurrent Date: {current_date}\n"
-        "Use this date as reference for planning and scheduling."
+        f"{PHASE4_SYSTEM_PROMPT_BASE}\nToday is {today.strftime('%A %Y-%m-%d')}.\n"
+        f"Next days: {calendar}.\n"
+        "Read weekdays from this list and never compute them yourself. When the user gives "
+        "a weekday and a date that do not match, point it out before going further."
     )
 
 
