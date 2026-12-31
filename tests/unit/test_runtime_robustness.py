@@ -170,6 +170,36 @@ class RuntimeRobustnessTests(unittest.TestCase):
         self.assertFalse(runtime.is_explicit_confirmation("The memory says: je confirme"))
         self.assertFalse(runtime.is_explicit_confirmation("Je confirme ne pas créer"))
 
+    def test_plain_agreement_is_a_confirmation(self) -> None:
+        for message in (
+            "oui",
+            "Oui !",
+            "OK",
+            "ok, vas-y",
+            "D\u2019accord, merci",
+            "Oui, je confirme.",
+            "je valide",
+            "yes please",
+            "Go ahead",
+        ):
+            with self.subTest(message=message):
+                self.assertTrue(runtime.is_explicit_confirmation(message))
+
+    def test_question_condition_or_refusal_is_not_a_confirmation(self) -> None:
+        for message in (
+            "je confirme, mais tu ne peux pas vérifier si c'est possible ?",
+            "oui ?",
+            "oui, mais plutôt le 6 janvier",
+            "ok pour Lisbonne, et l'hôtel ?",
+            "oui non",
+            "non",
+            "yes but change the date",
+            "un vol pour Sétif",
+            "",
+        ):
+            with self.subTest(message=message):
+                self.assertFalse(runtime.is_explicit_confirmation(message))
+
     def test_runtime_retries_transport_failure_before_any_mutation(self) -> None:
         original_initialize = runtime.initialize_mcp_tools
         original_invoke_once = runtime.invoke_agent_once
